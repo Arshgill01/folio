@@ -4,6 +4,8 @@ Turn the forgotten PDFs scattered across your computer into tonight's finishable
 
 Built for the **Sarvam Year-End Hackathon 2026** (*Track 1: Read More Books*).
 
+- **23-second live demo recording:** [Watch Folio live walkthrough](https://arshgill01.github.io/folio/) ([direct MP4](https://arshgill01.github.io/folio/demo.mp4))
+
 ![Folio Illustrated Shelf and Chapter Match](docs/shelf.png)
 
 ## Why Folio
