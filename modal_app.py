@@ -43,7 +43,7 @@ image = (
 @app.function(
     image=image,
     secrets=[modal.Secret.from_name("sarvam-api-key")],
-    scaledown_window=300,
+    scaledown_window=60,
     timeout=120,
 )
 @modal.concurrent(max_inputs=20)
