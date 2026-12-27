@@ -43,6 +43,8 @@ image = (
 @app.function(
     image=image,
     secrets=[modal.Secret.from_name("sarvam-api-key")],
+    memory=512,
+    max_containers=2,
     scaledown_window=60,
     timeout=120,
 )
