@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import json
 import os
+import time
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
@@ -18,9 +20,10 @@ import sarvam as sv
 ROOT = Path(__file__).resolve().parent
 STATIC_DIR = ROOT / "static"
 
-app = FastAPI(title="Folio", version="1.0.0")
+app = FastAPI(title="Folio", version="1.1.0")
 
 _store: lib_mod.LibraryStore | None = None
+_rate_hits: dict[str, list[float]] = defaultdict(list)
 
 
 def get_store() -> lib_mod.LibraryStore:
@@ -35,7 +38,26 @@ def get_sarvam() -> sv.SarvamClient | None:
     return sv.SarvamClient(key) if key else None
 
 
+def _is_public_mode() -> bool:
+    return os.environ.get("FOLIO_PUBLIC_MODE", "").strip().lower() in ("1", "true", "yes")
+
+
+def _check_rate_limit(request: Request, max_per_hour: int = 80) -> None:
+    """Gentle per-IP throttle only on hosted public deployments to protect API credits."""
+    if not _is_public_mode():
+        return
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "unknown")).split(",")[0].strip()
+    now = time.time()
+    recent = [t for t in _rate_hits[ip] if now - t < 3600]
+    if len(recent) >= max_per_hour:
+        raise HTTPException(status_code=429, detail="Hourly live demo limit reached for this IP. Try again shortly or run locally with your own SARVAM_API_KEY.")
+    recent.append(now)
+    _rate_hits[ip] = recent
+
+
 def _default_mac_folders() -> list[str]:
+    if _is_public_mode():
+        return []
     home = Path.home()
     out = []
     for name in ("Downloads", "Documents"):
@@ -68,6 +90,20 @@ class RecallRequest(BaseModel):
     input_mode: str = "text"
 
 
+class ProgressRequest(BaseModel):
+    page: int
+
+
+class TranslateRequest(BaseModel):
+    target_language: str = "hi-IN"
+    source_language: str = "en-IN"
+
+
+class SpeakRequest(BaseModel):
+    text: str
+    language_code: str = "en-IN"
+
+
 @app.get("/")
 async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
@@ -80,10 +116,22 @@ async def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "live_api_configured": bool(os.environ.get("SARVAM_API_KEY", "").strip()),
+        "public_mode": _is_public_mode(),
         "book_count": store.count_books(),
         "demo_dir": str(demo_dir),
         "memory_dir": str(store.memory_dir),
         "default_mac_folders": _default_mac_folders(),
+        "indian_languages": sv.INDIAN_LANGUAGES,
+        "languages": sv.SUPPORTED_LANGUAGES,
+    }
+
+
+@app.get("/api/languages")
+async def list_languages() -> dict[str, Any]:
+    return {
+        "languages": sv.SUPPORTED_LANGUAGES,
+        "indian_languages": sv.INDIAN_LANGUAGES,
+        "indian_language_count": len(sv.INDIAN_LANGUAGES),
     }
 
 
@@ -95,11 +143,14 @@ async def get_library() -> dict[str, Any]:
         await store.scan_folders([demo_dir], sarvam=get_sarvam(), min_pages=4, max_files=30, clear_existing=False)
     state = store.get_library_state()
     state["live_api_configured"] = bool(os.environ.get("SARVAM_API_KEY", "").strip())
+    state["public_mode"] = _is_public_mode()
+    state["languages"] = sv.SUPPORTED_LANGUAGES
     return state
 
 
 @app.post("/api/scan")
-async def scan_folders(req: ScanRequest) -> dict[str, Any]:
+async def scan_folders(req: ScanRequest, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
     store = get_store()
     if req.preset == "demo":
         folders = [make_demo_library.ensure_demo_library()]
@@ -108,6 +159,8 @@ async def scan_folders(req: ScanRequest) -> dict[str, Any]:
         folders = [Path(p) for p in _default_mac_folders()]
         min_pages = max(8, req.min_pages)
     else:
+        if _is_public_mode():
+            raise HTTPException(status_code=400, detail="Upload a PDF directly in the browser on the hosted demo, or run locally to scan disk folders.")
         folders = [Path(p).expanduser() for p in req.folders if p.strip()]
         min_pages = max(4, req.min_pages)
 
@@ -125,7 +178,26 @@ async def scan_folders(req: ScanRequest) -> dict[str, Any]:
     state = store.get_library_state()
     state["scan_stats"] = stats
     state["live_api_configured"] = bool(os.environ.get("SARVAM_API_KEY", "").strip())
+    state["public_mode"] = _is_public_mode()
+    state["languages"] = sv.SUPPORTED_LANGUAGES
     return state
+
+
+@app.post("/api/upload")
+async def upload_pdf(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
+    _check_rate_limit(request)
+    raw = await file.read()
+    try:
+        res = await get_store().ingest_uploaded_pdf(file.filename or "uploaded.pdf", raw, sarvam=get_sarvam())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except sv.SarvamAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    res["library"] = get_store().get_library_state()
+    res["library"]["live_api_configured"] = bool(os.environ.get("SARVAM_API_KEY", "").strip())
+    res["library"]["public_mode"] = _is_public_mode()
+    res["library"]["languages"] = sv.SUPPORTED_LANGUAGES
+    return res
 
 
 @app.get("/api/books/{book_id}")
@@ -144,12 +216,17 @@ async def override_book(book_id: str, req: OverrideRequest) -> dict[str, Any]:
 
 
 @app.post("/api/books/{book_id}/rescue")
-async def rescue_book(book_id: str) -> dict[str, Any]:
+async def rescue_book(
+    book_id: str,
+    request: Request,
+    language: str = Query(default="en-IN"),
+) -> dict[str, Any]:
+    _check_rate_limit(request)
     sarvam = get_sarvam()
     if not sarvam:
         raise HTTPException(status_code=400, detail="Set SARVAM_API_KEY to rescue scanned PDFs via Document AI.")
     try:
-        res = await get_store().rescue_scanned_book(book_id, sarvam)
+        res = await get_store().rescue_scanned_book(book_id, sarvam, language=language)
         res["library"] = get_store().get_library_state()
         return res
     except ValueError as exc:
@@ -176,7 +253,8 @@ async def get_page_image(book_id: str, page_num: int, dpi: int = Query(default=1
 
 
 @app.post("/api/recommend")
-async def recommend(req: RecommendRequest) -> dict[str, Any]:
+async def recommend(req: RecommendRequest, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
     intent = req.intent.strip()
     if len(intent) < 2:
         raise HTTPException(status_code=400, detail="Enter a mood, topic, or time budget.")
@@ -184,10 +262,6 @@ async def recommend(req: RecommendRequest) -> dict[str, Any]:
         return await get_store().recommend_chapters(intent, sarvam=get_sarvam(), max_minutes=req.max_minutes)
     except sv.SarvamAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-class ProgressRequest(BaseModel):
-    page: int
 
 
 @app.post("/api/chapters/{chapter_id}/progress")
@@ -199,7 +273,8 @@ async def save_progress(chapter_id: str, req: ProgressRequest) -> dict[str, Any]
 
 
 @app.post("/api/chapters/{chapter_id}/reflow")
-async def chapter_reflow(chapter_id: str) -> dict[str, Any]:
+async def chapter_reflow(chapter_id: str, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
     try:
         return await get_store().get_chapter_reflow(chapter_id, sarvam=get_sarvam())
     except ValueError as exc:
@@ -208,8 +283,25 @@ async def chapter_reflow(chapter_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@app.post("/api/chapters/{chapter_id}/translate")
+async def chapter_translate(chapter_id: str, req: TranslateRequest, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
+    try:
+        return await get_store().translate_chapter(
+            chapter_id,
+            req.target_language,
+            source_language=req.source_language,
+            sarvam=get_sarvam(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except sv.SarvamAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @app.post("/api/chapters/{chapter_id}/recap")
-async def chapter_recap(chapter_id: str) -> dict[str, Any]:
+async def chapter_recap(chapter_id: str, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
     try:
         return await get_store().get_previously_on(chapter_id, sarvam=get_sarvam())
     except ValueError as exc:
@@ -218,11 +310,35 @@ async def chapter_recap(chapter_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@app.post("/api/speak")
+async def speak_recap(req: SpeakRequest, request: Request) -> Response:
+    _check_rate_limit(request)
+    sarvam = get_sarvam()
+    if not sarvam:
+        raise HTTPException(status_code=400, detail="Set SARVAM_API_KEY to listen via Sarvam Bulbul.")
+    txt = req.text.strip()
+    if len(txt) < 3:
+        raise HTTPException(status_code=400, detail="No recap text available to read aloud.")
+    try:
+        async with httpx.AsyncClient(timeout=45.0) as http:
+            res = await sarvam.speak_text(http, txt, target_language_code=req.language_code)
+        return Response(
+            content=res["audio_wav"],
+            media_type="audio/wav",
+            headers={"X-Sarvam-Model": res["model"], "X-Sarvam-Language": res["language_code"]},
+        )
+    except sv.SarvamAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @app.post("/api/dictate")
 async def dictate(
+    request: Request,
     file: UploadFile = File(...),
     vocab_json: str = Form(default="[]"),
+    language_code: str = Form(default="unknown"),
 ) -> dict[str, Any]:
+    _check_rate_limit(request)
     sarvam = get_sarvam()
     if not sarvam:
         raise HTTPException(status_code=400, detail="Set SARVAM_API_KEY to transcribe spoken recall via Sarvam Dictate.")
@@ -237,13 +353,20 @@ async def dictate(
         vocab = []
     try:
         async with httpx.AsyncClient(timeout=45.0) as http:
-            return await sarvam.dictate_audio(http, raw, filename=file.filename or "recall.webm", vocab_hints=[str(v) for v in vocab])
+            return await sarvam.dictate_audio(
+                http,
+                raw,
+                filename=file.filename or "recall.webm",
+                vocab_hints=[str(v) for v in vocab],
+                language_code=language_code,
+            )
     except sv.SarvamAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/api/recall")
-async def submit_recall(req: RecallRequest) -> dict[str, Any]:
+async def submit_recall(req: RecallRequest, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
     try:
         result = await get_store().evaluate_recall(
             req.chapter_id,

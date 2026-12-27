@@ -1,7 +1,8 @@
-"""Async client for Sarvam Prism, Document AI, Sarvam 105B, and Sarvam Dictate / Saaras."""
+"""Async client for Sarvam Prism, Document AI, Sarvam 105B, Translate (Mayura), Bulbul TTS, and Dictate / Saaras."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import html
 import json
 import re
@@ -14,6 +15,25 @@ from typing import Any
 import httpx
 
 SARVAM_BASE_URL = "https://api.sarvam.ai"
+
+INDIAN_LANGUAGES: list[dict[str, str]] = [
+    {"code": "hi-IN", "name": "Hindi", "native": "हिन्दी"},
+    {"code": "bn-IN", "name": "Bengali", "native": "বাংলা"},
+    {"code": "ta-IN", "name": "Tamil", "native": "தமிழ்"},
+    {"code": "te-IN", "name": "Telugu", "native": "తెలుగు"},
+    {"code": "mr-IN", "name": "Marathi", "native": "मराठी"},
+    {"code": "gu-IN", "name": "Gujarati", "native": "ગુજરાતી"},
+    {"code": "kn-IN", "name": "Kannada", "native": "ಕನ್ನಡ"},
+    {"code": "ml-IN", "name": "Malayalam", "native": "മലയാളം"},
+    {"code": "pa-IN", "name": "Punjabi", "native": "ਪੰਜਾਬੀ"},
+    {"code": "od-IN", "name": "Odia", "native": "ଓଡ଼ିଆ"},
+]
+
+SUPPORTED_LANGUAGES: list[dict[str, str]] = [
+    {"code": "en-IN", "name": "English", "native": "English"},
+    *INDIAN_LANGUAGES,
+]
+LANGUAGE_BY_CODE: dict[str, dict[str, str]] = {item["code"]: item for item in SUPPORTED_LANGUAGES}
 
 SHELF_CRITERIA: dict[str, str] = {
     "cs_ml": "Computer science, software engineering, AI/ML, algorithms, or systems book",
@@ -430,12 +450,104 @@ class SarvamClient:
             max_tokens=1200,
         )
 
+    async def translate_text(
+        self,
+        http: httpx.AsyncClient,
+        text: str,
+        target_language_code: str,
+        source_language_code: str = "en-IN",
+    ) -> dict[str, Any]:
+        """Translate chapter passages into any of 10 Indian languages (or English) via Sarvam Translate / Mayura."""
+        target = target_language_code if target_language_code in LANGUAGE_BY_CODE else "hi-IN"
+        source = source_language_code if source_language_code in LANGUAGE_BY_CODE else "en-IN"
+        clean = " ".join((text or "").split()).strip()
+        if not clean:
+            return {"translated_text": "", "model": "sarvam-translate:v1", "elapsed_ms": 0}
+        if target == source:
+            return {"translated_text": text, "model": "passthrough", "elapsed_ms": 0}
+
+        # Split cleanly into <= 880-char paragraph/sentence chunks so long chapters translate reliably
+        chunks: list[str] = []
+        buf = ""
+        for para in [p.strip() for p in re.split(r"\n{2,}", text.strip()) if p.strip()]:
+            if len(buf) + len(para) + 2 <= 880:
+                buf = f"{buf}\n\n{para}".strip()
+            else:
+                if buf:
+                    chunks.append(buf)
+                buf = para[:880]
+            if len(chunks) >= 3:
+                break
+        if buf and len(chunks) < 3:
+            chunks.append(buf)
+
+        t0 = time.perf_counter()
+        out_parts: list[str] = []
+        used_model = "sarvam-translate:v1"
+        for chunk in chunks:
+            payload = {
+                "input": chunk,
+                "source_language_code": source,
+                "target_language_code": target,
+                "model": "sarvam-translate:v1",
+            }
+            r = await http.post(f"{self._base}/translate", headers=self._headers, json=payload)
+            if r.status_code >= 400:
+                payload["model"] = "mayura:v1"
+                used_model = "mayura:v1"
+                r = await http.post(f"{self._base}/translate", headers=self._headers, json=payload)
+            if r.status_code >= 400:
+                raise SarvamAPIError(f"Translate failed ({r.status_code}): {r.text[:240]}", r.status_code)
+            body = r.json()
+            out_parts.append((body.get("translated_text") or "").strip())
+
+        return {
+            "translated_text": "\n\n".join(p for p in out_parts if p),
+            "target_language": target,
+            "model": used_model,
+            "elapsed_ms": int((time.perf_counter() - t0) * 1000),
+        }
+
+    async def speak_text(
+        self,
+        http: httpx.AsyncClient,
+        text: str,
+        target_language_code: str = "en-IN",
+        speaker: str = "shubh",
+    ) -> dict[str, Any]:
+        """Synthesize natural spoken chapter recaps in English or any of 10 Indian languages via Sarvam Bulbul."""
+        lang = target_language_code if target_language_code in LANGUAGE_BY_CODE else "en-IN"
+        clean = " ".join((text or "").split()).strip()[:480]
+        if not clean:
+            raise SarvamAPIError("Nothing to read aloud.")
+        t0 = time.perf_counter()
+        attempts = [
+            ("bulbul:v3", {"text": clean, "target_language_code": lang, "model": "bulbul:v3", "speaker": speaker}),
+            ("bulbul:v3", {"inputs": [clean], "target_language_code": lang, "model": "bulbul:v3", "speaker": speaker}),
+            ("bulbul:v4-flash", {"inputs": [clean], "target_language_code": lang, "model": "bulbul:v4-flash", "speaker": "anushka"}),
+        ]
+        last_err = ""
+        for model_name, payload in attempts:
+            r = await http.post(f"{self._base}/text-to-speech", headers=self._headers, json=payload)
+            if r.status_code == 200:
+                audios = (r.json() or {}).get("audios") or []
+                if audios:
+                    return {
+                        "audio_wav": base64.b64decode(audios[0]),
+                        "model": model_name,
+                        "language_code": lang,
+                        "elapsed_ms": int((time.perf_counter() - t0) * 1000),
+                    }
+            last_err = f"{r.status_code}: {r.text[:220]}"
+        raise SarvamAPIError(f"Bulbul TTS failed ({last_err})")
+
     async def dictate_audio(
         self,
         http: httpx.AsyncClient,
         audio_bytes: bytes,
         filename: str = "recall.webm",
         vocab_hints: list[str] | None = None,
+        language_code: str = "unknown",
     ) -> dict[str, Any]:
         """Transcribe spoken Feynman recall via Sarvam Dictate (/v2/dictate), with Saaras v4 fallback."""
         suffix = Path(filename).suffix or ".webm"
@@ -472,13 +584,16 @@ class SarvamClient:
                     "model": body.get("model") or "dictate",
                     "elapsed_ms": int((time.perf_counter() - t0) * 1000),
                 }
-        # Fallback to Saaras v4
+        # Fallback to Saaras v4 (supports English + all 10 Indian languages + codemix)
         t1 = time.perf_counter()
+        saaras_data: dict[str, str] = {"model": "saaras:v4", "mode": "codemix"}
+        if language_code in LANGUAGE_BY_CODE:
+            saaras_data["language_code"] = language_code
         rs = await http.post(
             f"{self._base}/speech-to-text",
             headers=self._headers,
             files=[("file", ("recall.wav", wav_bytes, "audio/wav"))],
-            data={"model": "saaras:v4", "mode": "codemix"},
+            data=saaras_data,
         )
         if rs.status_code >= 400:
             raise SarvamAPIError(f"Dictate/Saaras failed ({rs.status_code}): {rs.text[:260]}", rs.status_code)

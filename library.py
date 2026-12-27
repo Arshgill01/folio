@@ -144,7 +144,7 @@ def _offline_rank_chapters(query: str, candidates: list[dict[str, Any]]) -> list
     scored = []
     for c in candidates:
         hay = f"{c['book_title']} {c['title']} {c.get('snippet', '')} {c['shelf']}".lower()
-        overlap = sum(1.0 for w in q_words if w in hay)
+        overlap = sum(2.0 for w in q_words if w in hay)
         bonus = 0.0
         if wants_light and c["cognitive_load"] <= 1.8:
             bonus += 1.5
@@ -715,7 +715,121 @@ class LibraryStore:
             "elapsed_s": round(time.perf_counter() - t0, 2),
         }
 
-    async def rescue_scanned_book(self, book_id: str, sarvam: sv.SarvamClient) -> dict[str, Any]:
+    async def ingest_uploaded_pdf(
+        self,
+        filename: str,
+        pdf_bytes: bytes,
+        sarvam: sv.SarvamClient | None = None,
+    ) -> dict[str, Any]:
+        """Accept a user-uploaded PDF in the web UI, triage via Sarvam Prism, recover chapters via 105B, and add to shelf."""
+        if not pdf_bytes or not pdf_bytes[:5].startswith(b"%PDF-"):
+            raise ValueError("Upload a valid PDF file.")
+        if len(pdf_bytes) > 15 * 1024 * 1024:
+            raise ValueError("PDF exceeds the 15 MB web upload limit.")
+        uploads_dir = self.data_dir / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        safe_stem = _slugify(Path(filename or "uploaded_book").stem)[:64] or "uploaded_book"
+        digest = hashlib.sha256(pdf_bytes[:65536]).hexdigest()[:8]
+        dest = uploads_dir / f"{safe_stem}_{digest}.pdf"
+        dest.write_bytes(pdf_bytes)
+
+        probe = self._probe_pdf(dest, str(uploads_dir))
+        if not probe:
+            dest.unlink(missing_ok=True)
+            raise ValueError("PDF must have at least 4 readable, unencrypted pages.")
+
+        if sarvam:
+            async with httpx.AsyncClient(timeout=60.0) as http:
+                tri = await sarvam.triage_batch(http, [probe])
+                t_item = tri["items"][0]
+                probe.update(t_item)
+                extracted: list[dict[str, Any]] = []
+                if not probe["toc_raw"] and not probe["needs_ocr"]:
+                    try:
+                        with fitz.open(dest) as doc:
+                            pages_txt = [
+                                f"[Page {i + 1}] {' '.join(doc[i].get_text('text').split())[:950]}"
+                                for i in range(min(10, len(doc)))
+                            ]
+                        toc_res = await sarvam.extract_toc(http, "\n".join(pages_txt))
+                        extracted = toc_res.get("chapters") or []
+                        if _is_meaningful_meta_title(toc_res.get("title") or ""):
+                            probe["title"] = str(toc_res["title"])[:100]
+                        if toc_res.get("author") and not probe["author"]:
+                            probe["author"] = str(toc_res["author"])[:80]
+                    except Exception:
+                        extracted = []
+            mode = "live"
+        else:
+            probe.update(_offline_triage(probe))
+            extracted = []
+            mode = "offline"
+
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        with self._conn() as con:
+            con.execute(
+                """
+                INSERT OR REPLACE INTO books (
+                    id, path, filename, sha256_head, title, author, pages, size_mb,
+                    avg_chars, needs_ocr, ocr_done, is_book, is_book_prob, user_override,
+                    shelf, cognitive_load, duplicate_of, front_digest, toc_json, source_root, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'book', ?, ?, NULL, ?, ?, ?, ?)
+                """,
+                (
+                    probe["id"],
+                    probe["path"],
+                    filename or dest.name,
+                    probe["sha256_head"],
+                    probe["title"],
+                    probe["author"],
+                    probe["pages"],
+                    probe["size_mb"],
+                    probe["avg_chars"],
+                    1 if probe["needs_ocr"] else 0,
+                    1 if probe["is_book"] else 0,
+                    probe["is_book_prob"],
+                    probe["shelf"] if probe["shelf"] != "nonbook_noise" else "fiction_narrative",
+                    probe["cognitive_load"],
+                    probe["front_digest"],
+                    json.dumps(probe["toc_preview"]),
+                    str(uploads_dir),
+                    now_iso,
+                ),
+            )
+            con.execute("DELETE FROM chapters WHERE book_id = ?", (probe["id"],))
+            chs = self._build_chapters_for_doc(probe["id"], dest, probe["toc_raw"], extracted)
+            for ch in chs:
+                con.execute(
+                    """
+                    INSERT OR REPLACE INTO chapters (
+                        id, book_id, idx, title, start_page, end_page, est_min, source, snippet
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ch["id"],
+                        ch["book_id"],
+                        ch["idx"],
+                        ch["title"],
+                        ch["start_page"],
+                        ch["end_page"],
+                        ch["est_min"],
+                        ch["source"],
+                        ch["snippet"],
+                    ),
+                )
+        return {
+            "book": self.get_book(probe["id"]),
+            "mode": mode,
+            "prism_is_book": bool(probe["is_book"]),
+            "prism_prob": probe["is_book_prob"],
+        }
+
+    async def rescue_scanned_book(
+        self,
+        book_id: str,
+        sarvam: sv.SarvamClient,
+        language: str = "en-IN",
+    ) -> dict[str, Any]:
         """Slice pages 1..8 of a scanned 0-text book and rescue title/TOC/triage via Document AI + Prism + 105B."""
         book = self.get_book(book_id)
         if not book:
@@ -727,8 +841,9 @@ class LibraryStore:
             sliced = out.tobytes(deflate=True)
             out.close()
 
+        lang = language if language in sv.LANGUAGE_BY_CODE else "en-IN"
         async with httpx.AsyncClient(timeout=90.0) as http:
-            parsed = await sarvam.parse_pdf_slice(http, sliced, f"rescue_{path.name[:30]}.pdf")
+            parsed = await sarvam.parse_pdf_slice(http, sliced, f"rescue_{path.name[:30]}.pdf", language=lang)
             md = parsed["markdown"]
             toc_res = await sarvam.extract_toc(http, md)
             new_title = toc_res.get("title") or book["title"]
@@ -1284,6 +1399,52 @@ class LibraryStore:
             con.execute("UPDATE chapters SET reflow_md = ? WHERE id = ?", (md, chapter_id))
         return {"markdown": md, "source": src_label, "elapsed_s": elapsed_s}
 
+    async def translate_chapter(
+        self,
+        chapter_id: str,
+        target_language: str,
+        source_language: str = "en-IN",
+        sarvam: sv.SarvamClient | None = None,
+    ) -> dict[str, Any]:
+        """Translate chapter text into any of 10 Indian languages (or English) via Sarvam Translate / Mayura."""
+        if target_language not in sv.LANGUAGE_BY_CODE:
+            raise ValueError(f"Unsupported language code: {target_language}")
+        ref = await self.get_chapter_reflow(chapter_id, sarvam=sarvam)
+        md = ref["markdown"]
+        plain = re.sub(r"(?m)^###\s+Page\s+\d+\s*$", "", md).strip()
+        lang_meta = sv.LANGUAGE_BY_CODE[target_language]
+        if target_language == source_language or not plain:
+            return {
+                "chapter_id": chapter_id,
+                "target_language": target_language,
+                "language_name": lang_meta["name"],
+                "language_native": lang_meta["native"],
+                "translated_text": plain,
+                "model": "passthrough",
+                "elapsed_ms": 0,
+            }
+        if not sarvam:
+            return {
+                "chapter_id": chapter_id,
+                "target_language": target_language,
+                "language_name": lang_meta["name"],
+                "language_native": lang_meta["native"],
+                "translated_text": f"[{lang_meta['name']} ({lang_meta['native']}) translation requires SARVAM_API_KEY]\n\n{plain[:1400]}",
+                "model": "offline",
+                "elapsed_ms": 0,
+            }
+        async with httpx.AsyncClient(timeout=60.0) as http:
+            res = await sarvam.translate_text(http, plain[:2400], target_language, source_language)
+        return {
+            "chapter_id": chapter_id,
+            "target_language": target_language,
+            "language_name": lang_meta["name"],
+            "language_native": lang_meta["native"],
+            "translated_text": res["translated_text"],
+            "model": res["model"],
+            "elapsed_ms": res["elapsed_ms"],
+        }
+
     async def get_previously_on(self, chapter_id: str, sarvam: sv.SarvamClient | None = None) -> dict[str, Any]:
         ch = self.get_chapter(chapter_id)
         if not ch:
@@ -1346,8 +1507,9 @@ class LibraryStore:
         for s in sents[:3]:
             words = s.split()
             lead = " ".join(words[:3]).rstrip(",;:")
-            body = s if len(s) <= 135 else s[:135].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
-            beats.append({"lead": lead, "body": body})
+            rest = " ".join(words[3:]) if len(words) > 4 else s
+            body = rest if len(rest) <= 135 else rest[:135].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
+            beats.append({"lead": lead if rest != s else "", "body": body})
         if not beats:
             beats = [{"lead": "Opening section", "body": f"Starting {ch['title']} (pp. {ch['start_page']}–{ch['end_page']})."}]
         stop = {"CHAPTER", "SECTION", "PAGE", "PART", "FROM", "WITH", "THAT", "THIS", "THEIR"}

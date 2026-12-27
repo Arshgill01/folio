@@ -152,3 +152,34 @@ def test_astra_audit_regressions_toc_skip_offtopic_recall_and_rescan_persistence
     ch2_after = next(c for c in rlhf_after["chapters"] if c["id"] == ch2["id"])
     assert ch2_after["last_read_page"] == ch2["end_page"]
     assert ch2_after["next_review_at"] is not None
+
+
+def test_ten_indian_languages_translate_and_pdf_upload(isolated_client: TestClient):
+    """Verify all 10 Indian languages, chapter translation endpoint, and browser PDF upload ingestion."""
+    langs = isolated_client.get("/api/languages")
+    assert langs.status_code == 200
+    body = langs.json()
+    assert body["indian_language_count"] == 10
+    codes = {item["code"] for item in body["indian_languages"]}
+    assert codes == {"hi-IN", "bn-IN", "ta-IN", "te-IN", "mr-IN", "gu-IN", "kn-IN", "ml-IN", "pa-IN", "od-IN"}
+
+    # Chapter translation endpoint works across Indian language codes (offline fallback without key)
+    lib = isolated_client.get("/api/library").json()
+    rlhf = next(b for b in lib["books"] if "Reinforcement Learning" in b["title"])
+    ch1 = isolated_client.get(f"/api/books/{rlhf['id']}").json()["chapters"][0]
+    tr = isolated_client.post(f"/api/chapters/{ch1['id']}/translate", json={"target_language": "hi-IN"})
+    assert tr.status_code == 200
+    assert tr.json()["target_language"] == "hi-IN"
+    assert tr.json()["language_name"] == "Hindi"
+
+    # Real PDF upload endpoint ingests a valid PDF and adds it to the shelf
+    sample_pdf = Path(rlhf["path"]).read_bytes()
+    up = isolated_client.post(
+        "/api/upload",
+        files={"file": ("uploaded_notes.pdf", sample_pdf, "application/pdf")},
+    )
+    assert up.status_code == 200
+    up_body = up.json()
+    assert up_body["book"]["pages"] >= 4
+    assert len(up_body["book"]["chapters"]) >= 1
+    assert any(b["id"] == up_body["book"]["id"] for b in up_body["library"]["books"])

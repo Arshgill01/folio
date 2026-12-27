@@ -4,7 +4,7 @@ Turn the forgotten PDFs scattered across your computer into tonight's finishable
 
 Built for the **Sarvam Year-End Hackathon 2026** (*Track 1: Read More Books*).
 
-- **23-second live demo recording:** [Watch Folio live walkthrough](https://arshgill01.github.io/folio/) ([direct MP4](https://arshgill01.github.io/folio/demo.mp4))
+- **Demo walkthrough:** [arshgill01.github.io/folio](https://arshgill01.github.io/folio/) ([direct MP4](https://arshgill01.github.io/folio/demo.mp4))
 
 ![Folio Illustrated Shelf and Chapter Match](docs/shelf.png)
 
@@ -16,18 +16,27 @@ Most people already own dozens of great PDF books buried inside `~/Downloads` an
 2. **Re-entry friction** — picking up a book two weeks later without remembering the thread.
 3. **Forgetting** — finishing a chapter passively and losing the mechanism by next week.
 
-Folio keeps your files untouched (read-only), surfaces **one finishable chapter** matched to your mood and time budget, briefs you in the margin on what came before, and closes every chapter with a **60-second closed-book spoken or written recall** grounded directly onto the original PDF page with pixel-exact highlights.
+Folio keeps your files untouched (read-only) or accepts direct browser PDF uploads, surfaces **one finishable chapter** matched to your mood and time budget, briefs you in the margin on what came before (read or listened aloud), lets you read in English or any of **10 Indian languages**, and closes every chapter with a **60-second closed-book spoken or written recall** grounded directly onto the original PDF page with pixel-exact highlights.
 
 ![Folio Non-Punitive Recall Review with Exact PDF Highlighting](docs/recall.png)
 
-## How It Uses Sarvam AI (4 Load-Bearing Products)
+## How It Uses Sarvam AI (7 Load-Bearing Products)
 
 | Product | Endpoint | Exact Role in Folio |
 |---|---|---|
 | **Sarvam Prism** | `POST /v2/systemone` (`sarvam-prism`) | **(1) Batched library triage** (`10 PDFs × 3 decisions` per call, `0` output tokens): separates real books from seating plans, syllabi, slide decks, and preprints while calibrating cognitive density (`0–4`). **(2) Single-pass order-invariant `choice` chapter reranking** across up to 200 chapters (with extracted chapter snippets and natural time-budget parsing). **(3) Continuous recall depth (`0–4`) + misconception grading** driving spaced-review intervals. |
-| **Document AI** | `POST /doc-ai/v1/job/parse` | **(1) On-demand front-matter OCR rescue** (8-page slice) for zero-text scanned PDFs so unreadable scans get real titles, chapters, and shelves. **(2) Clean Text reflow** inside the reader with preserved `### Page N` markers for per-page recall grounding. |
+| **Document AI** | `POST /doc-ai/v1/job/parse` | **(1) On-demand front-matter OCR rescue** (8-page slice) for zero-text scanned PDFs across English and 10 Indian languages. **(2) Clean Text reflow** inside the reader with preserved `### Page N` markers for per-page recall grounding. |
 | **Sarvam 105B** | `POST /v1/chat/completions` (`sarvam-105b`) | **(1) Table-of-contents recovery** for bookmark-free PDFs (paired with front-matter TOC skipping and monotonic heading anchoring). **(2) Curiosity chapter hooks** and warm **Previously** margin recaps. **(3) Non-punitive recall reflection** returning verbatim quotes verified and highlighted on the source PDF via PyMuPDF bounding boxes. |
-| **Sarvam Dictate** | `POST /v2/dictate` (fallback `saaras:v4`, `codemix`) | **60-second spoken closed-book recall** seeded with extracted chapter vocabulary (English, Hindi, Hinglish, and Indian accents via `ffmpeg` 16 kHz mono WAV). Notes save automatically as plain YAML-frontmatter Markdown in `~/ReadingMemory/<book>.md` for Obsidian and Neovim. |
+| **Sarvam Translate (Mayura)** | `POST /translate` (`sarvam-translate:v1` / `mayura:v1`) | **1-click chapter reading in 10 Indian languages** right inside the reader so readers can switch effortlessly into their preferred language. |
+| **Bulbul** | `POST /text-to-speech` (`bulbul:v3` / `bulbul:v4-flash`) | **Spoken margin recap (`Listen`)** inside the reader so returning readers can hear their 15-second *"Previously"* brief read aloud in English or any of the 10 Indian languages. |
+| **Sarvam Dictate** | `POST /v2/dictate` | **60-second spoken closed-book recall** seeded with extracted chapter terminology (`vocab_hints`, converted via `ffmpeg` to 16 kHz mono WAV). Notes save automatically as plain YAML-frontmatter Markdown in `~/ReadingMemory/<book>.md` for Obsidian and Neovim. |
+| **Saaras v4** | `POST /speech-to-text` (`saaras:v4`, `codemix`) | **Multilingual spoken recall fallback** supporting English, Hinglish, and all 10 Indian language codes. |
+
+## Supported Indian Languages (10)
+
+All 10 Indian languages are wired across reader translation (`Sarvam Translate / Mayura`), spoken margin recaps (`Bulbul`), Document AI OCR rescue, and spoken recall (`Saaras v4` / `Dictate`):
+
+`hi-IN` (हिन्दी · Hindi) · `bn-IN` (বাংলা · Bengali) · `ta-IN` (தமிழ் · Tamil) · `te-IN` (తెలుగు · Telugu) · `mr-IN` (मराठी · Marathi) · `gu-IN` (ગુજરાતી · Gujarati) · `kn-IN` (ಕನ್ನಡ · Kannada) · `ml-IN` (മലയാളം · Malayalam) · `pa-IN` (ਪੰਜਾਬੀ · Punjabi) · `od-IN` (ଓଡ଼ିଆ · Odia)
 
 ## Quickstart
 
@@ -41,16 +50,25 @@ uvicorn app:app --reload
 
 Open `http://127.0.0.1:8000`.
 
-- **Zero-setup demo library:** Folio boots immediately with a bundled copyright-clean 10-PDF folder (6 books across English and German including 1 zero-text scan, 3 non-book decoys, and 1 byte-level duplicate).
-- **Your own Mac folders:** Click the folder icon in the top-right to scan `~/Downloads` & `~/Documents` read-only without moving or renaming any files (live classification sends filenames and brief front-matter excerpts to Sarvam APIs).
+- **Zero-setup demo library:** Folio boots immediately with a bundled copyright-clean 10-PDF folder (6 books including 1 zero-text scan, 3 non-book decoys, and 1 byte-level duplicate).
+- **Upload any PDF in the browser:** Click the folder icon in the top-right → **Upload a PDF** to run live Sarvam Prism triage, chapter recovery, translation, spoken recap, and closed-book recall on your own PDF (up to 15 MB).
+- **Your own Mac folders (local mode):** Click the folder icon → **Downloads & Documents on this Mac** to index your PDFs read-only without moving or renaming any files.
 - **Voice dictation:** Install `ffmpeg` (`brew install ffmpeg`) to enable in-browser microphone conversion for Sarvam Dictate; typed recall works everywhere.
+
+## Deploy Publicly on Modal
+
+```bash
+modal secret create sarvam-api-key SARVAM_API_KEY="$SARVAM_API_KEY"
+modal deploy modal_app.py
+```
 
 ## Architecture
 
-- [`app.py`](app.py) — FastAPI server, cover/page rasterization, SSE folder scanning, progress tracking, dictation, recall, and Markdown export endpoints.
+- [`app.py`](app.py) — FastAPI server, cover/page rasterization, folder scanning, browser PDF upload (`POST /api/upload`), 10-language translation (`POST /api/chapters/{id}/translate`), Bulbul recap speech (`POST /api/speak`), dictation, recall, and per-IP public rate limiting.
 - [`library.py`](library.py) — SQLite store preserving reading progress & review schedules across rescans, PyMuPDF probing/TOC-page skipping/monotonic chapter anchoring, deterministic quote-to-bbox grounding, and FSRS-inspired review spacing.
-- [`sarvam.py`](sarvam.py) — Async client for Sarvam Prism, Document AI, Sarvam 105B, and Sarvam Dictate / Saaras v4.
-- [`static/index.html`](static/index.html) — Zero-build single-file illustrated literary frontend (procedural canvas horizon, responsive shelf, margin-recap reader, ruled 60-second recall sheet, and synced PDF highlighter split).
+- [`sarvam.py`](sarvam.py) — Async client for Sarvam Prism, Document AI, Sarvam 105B, Sarvam Translate (Mayura), Bulbul, Sarvam Dictate, and Saaras v4.
+- [`static/index.html`](static/index.html) — Zero-build single-file illustrated literary frontend (procedural canvas horizon, responsive shelf, multilingual margin-recap reader with audio listen, ruled 60-second recall sheet, and synced PDF highlighter split).
+- [`modal_app.py`](modal_app.py) — Serverless ASGI deployment on Modal with `ffmpeg` and `FOLIO_PUBLIC_MODE=1`.
 - [`make_demo_library.py`](make_demo_library.py) — Generates the copyright-clean 10-PDF test library.
 
 ## Verification
@@ -60,4 +78,4 @@ python3 -m pytest -v
 python3 tests/check_ui.py
 ```
 
-Verified against both the bundled demo library (`5/5` pytest tests + desktop `1440×960` and mobile `390×844` Playwright E2E with `0` console errors) and a live read-only 40-PDF real-world scan across `~/Downloads` and `~/Documents` (`2.9s` batched Prism triage, `0` TOC-page traps across 29 books, `1.6s` cross-library 180-chapter matching, live off-topic recall rejection, and `3.0s` Document AI OCR rescue).
+Verified with `6/6` automated tests (including Astra audit regressions, all 10 Indian languages, chapter translation, and PDF upload ingestion), desktop `1440×960` + mobile `390×844` Playwright E2E (`0` console errors), and a live read-only 40-PDF real-world scan across `~/Downloads` and `~/Documents`.

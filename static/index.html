@@ -179,6 +179,11 @@ textarea.ruled:focus{background:repeating-linear-gradient(transparent 0 35px,#b8
 .mobile{display:none}
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--green);color:#fffef7;padding:10px 18px;border-radius:7px;font-size:13.5px;box-shadow:0 10px 28px #071d1736;display:none;z-index:100}
 .toast.show{display:block}
+.lang-select{font:inherit;font-size:13.5px;color:var(--muted);background:transparent;border:0;height:34px;padding:0 4px;cursor:pointer;max-width:118px}
+.lang-select:hover,.lang-select:focus{color:var(--ink);border-color:#9aa89e}
+.recap-foot{display:flex;align-items:center;gap:18px;margin-top:20px}
+.recap-foot .link{margin-top:0}
+.upload-input{display:none}
 
 @media(max-width:1100px){
   .wrap{width:91%}.bar nav{gap:22px}.grid:not(.list){gap:20px}.hero .wrap{min-height:370px}.path span{display:none}.note{padding:42px 6%}.review{grid-template-columns:48% 52%}.reading{gap:4%}.evidence{padding:24px 4%}.note .actions .primary{font-size:14px;padding:0 12px}.caption{font-size:16px}.search{margin:0}
@@ -312,6 +317,7 @@ const icons = {
   x:'<path d="m6 6 12 12M6 18 18 6"/>',
   clock:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/>',
   mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>',
+  speaker:'<path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/>',
   out:'<path d="M5 19 19 5M7 5h12v12"/>'
 };
 const icon = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[k] + '</svg>';
@@ -323,6 +329,23 @@ const state = {
   view: 'shelf', // 'shelf' | 'recommend' | 'reader' | 'recall_input' | 'recall'
   lib: null,
   macFolders: [],
+  publicMode: false,
+  languages: [
+    { code: 'en-IN', name: 'English', native: 'English' },
+    { code: 'hi-IN', name: 'Hindi', native: 'हिन्दी' },
+    { code: 'bn-IN', name: 'Bengali', native: 'বাংলা' },
+    { code: 'ta-IN', name: 'Tamil', native: 'தமிழ்' },
+    { code: 'te-IN', name: 'Telugu', native: 'తెలుగు' },
+    { code: 'mr-IN', name: 'Marathi', native: 'मराठी' },
+    { code: 'gu-IN', name: 'Gujarati', native: 'ગુજરાતી' },
+    { code: 'kn-IN', name: 'Kannada', native: 'ಕನ್ನಡ' },
+    { code: 'ml-IN', name: 'Malayalam', native: 'മലയാളം' },
+    { code: 'pa-IN', name: 'Punjabi', native: 'ਪੰਜਾਬੀ' },
+    { code: 'od-IN', name: 'Odia', native: 'ଓଡ଼ିଆ' },
+  ],
+  readLang: 'en-IN',
+  recapAudio: null,
+  recapSpeaking: false,
   filterShelf: 'all',
   listView: false,
   query: '',
@@ -594,7 +617,12 @@ async function openBookDialog(bookId){
       </button>
     `).join('');
     const ocrBtn = book.needs_ocr && !book.ocr_done
-      ? `<button type="button" class="primary" id="dlgRescueBtn">Identify scan via Document AI</button>`
+      ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+           <select id="dlgOcrLang" class="lang-select" aria-label="OCR language">
+             ${state.languages.map(l => `<option value="${esc(l.code)}" ${l.code === state.readLang ? 'selected' : ''}>${esc(l.native)}</option>`).join('')}
+           </select>
+           <button type="button" class="primary" id="dlgRescueBtn">Identify scan via Document AI</button>
+         </div>`
       : `<span class="dialog-sub">${book.pages} pages · ${book.chapters.length} chapters</span>`;
     showDialog(dm.title, `
       <div class="dialog-sub">${esc(book.author || book.shelf_label || '')}</div>
@@ -618,8 +646,9 @@ async function openBookDialog(bookId){
     $('#dlgRescueBtn')?.addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
       btn.disabled = true; btn.textContent = 'Reading scan via Document AI…';
+      const ocrLang = $('#dlgOcrLang')?.value || 'en-IN';
       try{
-        const res = await api(`/api/books/${book.id}/rescue`, { method: 'POST' });
+        const res = await api(`/api/books/${book.id}/rescue?language=${encodeURIComponent(ocrLang)}`, { method: 'POST' });
         state.lib = res.library;
         toast(`Identified "${res.book.title}".`);
         dialog.close();
@@ -654,24 +683,49 @@ function openFolderDialog(){
       ${lib.duplicates.map(d => `<div class="audit-row"><div><strong>${esc(d.filename)}</strong><small>${d.pages}p · ${d.size_mb} MB</small></div></div>`).join('')}
     </div>` : '';
 
-  showDialog('Reading folder', `
-    <p>Read-only on disk — Folio never moves or renames your PDFs. Live classification sends filenames and brief opening excerpts to Sarvam AI.</p>
+  const localControls = state.publicMode ? '' : `
     <button type="button" class="folder-btn" id="scanMacBtn">
       <strong>Downloads &amp; Documents on this Mac</strong>
       <span>${esc(macDesc)}</span>
     </button>
+    <form class="path-form" id="customScanForm">
+      <input id="customPathInp" placeholder="~/Downloads or /path/to/books">
+      <button type="submit" class="primary">Index</button>
+    </form>`;
+
+  showDialog('Reading folder', `
+    <p>Read-only on disk — Folio never moves or renames your PDFs. Live classification sends filenames and brief opening excerpts to Sarvam AI.</p>
+    <button type="button" class="folder-btn" id="uploadPdfBtn">
+      <strong>Upload a PDF</strong>
+      <span>Run live Sarvam Prism triage, chapter recovery, translation &amp; recall on your own PDF (up to 15 MB)</span>
+    </button>
+    <input type="file" id="uploadPdfInp" class="upload-input" accept="application/pdf,.pdf">
+    ${localControls}
     <button type="button" class="folder-btn" id="scanDemoBtn">
       <strong>Curated demo shelf</strong>
       <span>6 books (incl. 1 zero-text scan), 3 filtered decoys, 1 duplicate</span>
     </button>
-    <form class="path-form" id="customScanForm">
-      <input id="customPathInp" placeholder="~/Downloads or /path/to/books">
-      <button type="submit" class="primary">Index</button>
-    </form>
     ${filteredHtml}
     ${dupHtml}
   `);
 
+  $('#uploadPdfBtn')?.addEventListener('click', () => $('#uploadPdfInp')?.click());
+  $('#uploadPdfInp')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if(!file) return;
+    dialog.close();
+    toast(`Indexing "${file.name}" via Sarvam Prism…`, 12000);
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    try{
+      const res = await api('/api/upload', { method: 'POST', body: fd });
+      state.lib = res.library;
+      state.view = 'shelf';
+      render();
+      toast(`Added "${res.book.title}" (${res.book.chapters.length} chapters).`);
+      openBookDialog(res.book.id);
+    } catch(err){ toast(err.message); }
+  });
   $('#scanMacBtn')?.addEventListener('click', () => runScan({ preset: 'mac_default', clear_existing: true, max_files: 120, min_pages: 15 }));
   $('#scanDemoBtn')?.addEventListener('click', () => runScan({ preset: 'demo', clear_existing: true, max_files: 30, min_pages: 4 }));
   $('#customScanForm')?.addEventListener('submit', (e) => {
@@ -765,7 +819,16 @@ function persistPageProgress(chapterId, page){
   }).catch(() => {});
 }
 
+function stopRecapAudio(){
+  if(state.recapAudio){
+    try{ state.recapAudio.pause(); } catch(_){}
+    state.recapAudio = null;
+  }
+  state.recapSpeaking = false;
+}
+
 async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = false){
+  stopRecapAudio();
   try{
     const book = await api(`/api/books/${bookId}`);
     const ch = book.chapters.find(c => c.id === chapterId) || book.chapters[0];
@@ -779,6 +842,8 @@ async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = f
       book, chapter: ch, page: startP,
       clean: isMobile && !book.needs_ocr,
       reflowMd: '',
+      translations: {},
+      translating: false,
       recapOpen: hasPrior,
       recapData: null,
     };
@@ -790,6 +855,60 @@ async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = f
     if(!startInRecall && hasPrior) fetchRecap();
     if(!startInRecall && state.reader.clean) fetchReflow();
   } catch(err){ toast(err.message); }
+}
+
+async function fetchTranslation(langCode){
+  const r = state.reader;
+  if(!r || langCode === 'en-IN') return;
+  if(r.translations[langCode]){ render(); return; }
+  r.translating = true;
+  render();
+  try{
+    const res = await api(`/api/chapters/${r.chapter.id}/translate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target_language: langCode, source_language: 'en-IN' }),
+    });
+    r.translations[langCode] = res.translated_text;
+  } catch(err){
+    toast(err.message);
+    state.readLang = 'en-IN';
+  } finally {
+    r.translating = false;
+    if(state.view === 'reader' && state.reader === r) render();
+  }
+}
+
+async function toggleRecapAudio(){
+  if(state.recapSpeaking){ stopRecapAudio(); render(); return; }
+  const r = state.reader;
+  const beats = r?.recapData?.beats?.length ? r.recapData.beats : (r?.recapData?.bullets || []).map(b => ({ lead: '', body: b }));
+  const txt = beats.map(b => `${b.lead ? b.lead + '. ' : ''}${b.body}`).join(' ').trim();
+  if(!txt){ toast('Wait for the recap to finish loading.'); return; }
+  state.recapSpeaking = true;
+  render();
+  try{
+    const res = await fetch('/api/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: txt, language_code: state.readLang }),
+    });
+    if(!res.ok){
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Audio failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    state.recapAudio = audio;
+    audio.onended = () => { URL.revokeObjectURL(url); stopRecapAudio(); if(state.view === 'reader') render(); };
+    audio.onerror = () => { URL.revokeObjectURL(url); stopRecapAudio(); if(state.view === 'reader') render(); };
+    await audio.play();
+  } catch(err){
+    stopRecapAudio();
+    toast(err.message);
+    if(state.view === 'reader') render();
+  }
 }
 
 async function fetchRecap(){
@@ -831,8 +950,13 @@ function renderReaderView(){
       <button type="button" class="icon" id="nextPgBtn" aria-label="Next page" ${r.page >= ch.end_page ? 'disabled' : ''}>${icon('right')}</button>
     </nav>`;
 
+  const langOpts = state.languages.map(l =>
+    `<option value="${esc(l.code)}" ${l.code === state.readLang ? 'selected' : ''}>${esc(l.code === 'en-IN' ? 'English' : l.native + ' · ' + l.name)}</option>`
+  ).join('');
+
   const tools = `
     ${!showRecap ? `<button type="button" class="desktop" id="showRecapBtn">Previously</button>` : ''}
+    <select id="langSel" class="lang-select" aria-label="Reading language">${langOpts}</select>
     <button type="button" id="toggleCleanBtn" aria-label="Toggle clean text">
       <span class="desktop">${r.clean ? 'Original PDF' : 'Clean text'}</span>
       <span class="mobile">${r.clean ? 'PDF' : 'Aa'}</span>
@@ -846,11 +970,18 @@ function renderReaderView(){
       ${!r.recapData
         ? `<p class="recap-loading" style="color:var(--muted)">Preparing brief recap…</p>`
         : beats.map(b => `<p>${b.lead ? `<b>${esc(b.lead)}</b> ` : ''}${esc(b.body)}</p>`).join('')}
-      <button type="button" class="link" id="hideRecapBtn">Hide recap ${icon('x')}</button>
+      <div class="recap-foot">
+        ${r.recapData ? `<button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenRecapBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button>` : ''}
+        <button type="button" class="link" id="hideRecapBtn">Hide recap ${icon('x')}</button>
+      </div>
     </aside>` : '';
 
-  const pageBody = r.clean
-    ? `<article class="prose">${esc(r.reflowMd || 'Preparing clean text…')}</article>`
+  const isTranslated = state.readLang !== 'en-IN';
+  const proseText = isTranslated
+    ? (r.translating ? 'Translating chapter via Sarvam Translate…' : (r.translations[state.readLang] || 'Translating chapter…'))
+    : (r.reflowMd || 'Preparing clean text…');
+  const pageBody = (r.clean || isTranslated)
+    ? `<article class="prose">${esc(proseText)}</article>`
     : `<div class="page"><img class="page-sheet" src="/api/books/${encodeURIComponent(r.book.id)}/page/${r.page}?dpi=175" alt="Page ${r.page}"></div>`;
 
   const bottomAction = r.page < ch.end_page
@@ -884,12 +1015,21 @@ function wireReaderEvents(){
   $('#prevPgBtn')?.addEventListener('click', () => { if(r.page > r.chapter.start_page){ r.page--; persistPageProgress(r.chapter.id, r.page); render(); scrollTo(0,0); } });
   $('#nextPgBtn')?.addEventListener('click', () => { if(r.page < r.chapter.end_page){ r.page++; persistPageProgress(r.chapter.id, r.page); render(); scrollTo(0,0); } });
   $('#bottomNextBtn')?.addEventListener('click', () => { if(r.page < r.chapter.end_page){ r.page++; persistPageProgress(r.chapter.id, r.page); render(); scrollTo(0,0); } });
-  $('#hideRecapBtn')?.addEventListener('click', () => { r.recapOpen = false; render(); });
+  $('#hideRecapBtn')?.addEventListener('click', () => { stopRecapAudio(); r.recapOpen = false; render(); });
+  $('#listenRecapBtn')?.addEventListener('click', toggleRecapAudio);
+  $('#langSel')?.addEventListener('change', (e) => {
+    state.readLang = e.target.value;
+    if(state.readLang === 'en-IN'){ render(); }
+    else { fetchTranslation(state.readLang); }
+  });
   const openRecap = () => { r.recapOpen = true; render(); fetchRecap(); };
   $('#showRecapBtn')?.addEventListener('click', openRecap);
   $('#showRecapMobBtn')?.addEventListener('click', openRecap);
-  $('#toggleCleanBtn')?.addEventListener('click', () => { r.clean = !r.clean; render(); if(r.clean) fetchReflow(); });
-  const goRecall = () => { state.view = 'recall_input'; render(); scrollTo(0,0); };
+  $('#toggleCleanBtn')?.addEventListener('click', () => {
+    if(state.readLang !== 'en-IN'){ state.readLang = 'en-IN'; r.clean = false; render(); return; }
+    r.clean = !r.clean; render(); if(r.clean) fetchReflow();
+  });
+  const goRecall = () => { stopRecapAudio(); state.view = 'recall_input'; render(); scrollTo(0,0); };
   $('#openRecallBtn')?.addEventListener('click', goRecall);
   $('#bottomRecallBtn')?.addEventListener('click', goRecall);
   // Preload next PDF page silently
@@ -976,6 +1116,7 @@ async function toggleRecording(){
         ? state.reader.recapData.key_terms
         : (state.reader?.chapter?.vocab_hints || []);
       fd.append('vocab_json', JSON.stringify(hints));
+      fd.append('language_code', state.readLang || 'unknown');
       if($('#speakLbl')) $('#speakLbl').textContent = 'Transcribing…';
       try{
         const res = await api('/api/dictate', { method: 'POST', body: fd });
@@ -1190,6 +1331,8 @@ async function init(){
     const [h, lib] = await Promise.all([api('/api/health'), api('/api/library')]);
     state.lib = lib;
     state.macFolders = h.default_mac_folders || [];
+    state.publicMode = Boolean(h.public_mode);
+    if(Array.isArray(h.languages) && h.languages.length) state.languages = h.languages;
     render();
   } catch(err){
     toast(err.message);
