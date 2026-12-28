@@ -469,6 +469,7 @@ function renderShelfView(){
       <nav>
         <button type="button" class="current" id="navLibBtn">Library</button>
         <button type="button" id="navNotesBtn">Notes${noteCount ? `<span class="nav-pill">${noteCount}</span>` : ''}</button>
+        ${state.publicMode ? `<button type="button" id="navUploadBtn">Upload PDF</button><input type="file" id="quickUploadInp" class="upload-input" accept="application/pdf,.pdf">` : ''}
         <button type="button" class="icon" id="folderBtn" aria-label="Reading folder" title="Reading folder">${icon('folder')}</button>
       </nav>
     </header>
@@ -519,6 +520,22 @@ function wireShelfEvents(){
   $('#brandHomeBtn')?.addEventListener('click', goHome);
   $('#navLibBtn')?.addEventListener('click', goHome);
   $('#navNotesBtn')?.addEventListener('click', openNotesDialog);
+  $('#navUploadBtn')?.addEventListener('click', () => $('#quickUploadInp')?.click());
+  $('#quickUploadInp')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if(!file) return;
+    toast(`Indexing "${file.name}" via Sarvam Prism…`, 12000);
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    try{
+      const res = await api('/api/upload', { method: 'POST', body: fd });
+      state.lib = res.library;
+      state.view = 'shelf';
+      render();
+      toast(`Added "${res.book.title}" (${res.book.chapters.length} chapters).`);
+      openBookDialog(res.book.id);
+    } catch(err){ toast(err.message); }
+  });
   $('#folderBtn')?.addEventListener('click', openFolderDialog);
   $('#toggleListBtn')?.addEventListener('click', () => { state.listView = !state.listView; render(); });
   $('#clearMoodBtn')?.addEventListener('click', goHome);

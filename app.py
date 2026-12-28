@@ -321,7 +321,16 @@ async def speak_recap(req: SpeakRequest, request: Request) -> Response:
         raise HTTPException(status_code=400, detail="No recap text available to read aloud.")
     try:
         async with httpx.AsyncClient(timeout=45.0) as http:
-            res = await sarvam.speak_text(http, txt, target_language_code=req.language_code)
+            spoken_txt = txt
+            # If user selected an Indian language and recap text is English, translate first so Bulbul speaks natively
+            if req.language_code in sv.LANGUAGE_BY_CODE and req.language_code != "en-IN":
+                ascii_letters = sum(1 for ch in txt if "a" <= ch.lower() <= "z")
+                all_letters = sum(1 for ch in txt if ch.isalpha())
+                if all_letters > 0 and (ascii_letters / all_letters) > 0.7:
+                    tr = await sarvam.translate_text(http, txt[:450], req.language_code, "en-IN")
+                    if tr.get("translated_text"):
+                        spoken_txt = tr["translated_text"]
+            res = await sarvam.speak_text(http, spoken_txt, target_language_code=req.language_code)
         return Response(
             content=res["audio_wav"],
             media_type="audio/wav",

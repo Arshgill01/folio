@@ -183,3 +183,29 @@ def test_ten_indian_languages_translate_and_pdf_upload(isolated_client: TestClie
     assert up_body["book"]["pages"] >= 4
     assert len(up_body["book"]["chapters"]) >= 1
     assert any(b["id"] == up_body["book"]["id"] for b in up_body["library"]["books"])
+
+
+def test_speak_recap_auto_translates_for_indian_languages(isolated_client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """When reading in an Indian language, /api/speak translates English recap text before calling Bulbul."""
+    seen: dict[str, str] = {}
+
+    class StubSarvam:
+        async def translate_text(self, http, text, target_language_code, source_language_code="en-IN"):
+            seen["translated_to"] = target_language_code
+            return {"translated_text": "पिछले अध्याय का सार।", "model": "sarvam-translate:v1", "elapsed_ms": 1}
+
+        async def speak_text(self, http, text, target_language_code="en-IN", speaker="shubh"):
+            seen["spoken_text"] = text
+            seen["spoken_lang"] = target_language_code
+            return {"audio_wav": b"RIFF0000WAVE", "model": "bulbul:v3", "language_code": target_language_code, "elapsed_ms": 1}
+
+    monkeypatch.setattr(app_mod, "get_sarvam", lambda: StubSarvam())
+    r = isolated_client.post(
+        "/api/speak",
+        json={"text": "Pairwise preferences are cleaner than noisy scalar scores.", "language_code": "hi-IN"},
+    )
+    assert r.status_code == 200
+    assert r.content.startswith(b"RIFF")
+    assert seen["translated_to"] == "hi-IN"
+    assert seen["spoken_lang"] == "hi-IN"
+    assert seen["spoken_text"] == "पिछले अध्याय का सार।"
