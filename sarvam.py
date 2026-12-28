@@ -524,7 +524,7 @@ class SarvamClient:
         attempts = [
             ("bulbul:v3", {"text": clean, "target_language_code": lang, "model": "bulbul:v3", "speaker": speaker}),
             ("bulbul:v3", {"inputs": [clean], "target_language_code": lang, "model": "bulbul:v3", "speaker": speaker}),
-            ("bulbul:v4-flash", {"inputs": [clean], "target_language_code": lang, "model": "bulbul:v4-flash", "speaker": "anushka"}),
+            ("bulbul:v4-flash", {"inputs": [clean], "target_language_code": lang, "model": "bulbul:v4-flash", "speaker": "kabir_hi_conversational"}),
         ]
         last_err = ""
         for model_name, payload in attempts:
