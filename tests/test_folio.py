@@ -209,3 +209,156 @@ def test_speak_recap_auto_translates_for_indian_languages(isolated_client: TestC
     assert seen["translated_to"] == "hi-IN"
     assert seen["spoken_lang"] == "hi-IN"
     assert seen["spoken_text"] == "पिछले अध्याय का सार।"
+
+
+def test_public_visitors_isolate_upload_notes_and_cache(tmp_path, monkeypatch):
+    import re
+
+    monkeypatch.setenv("FOLIO_PUBLIC_MODE", "1")
+    monkeypatch.setenv("FOLIO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("FOLIO_MEMORY_DIR", str(tmp_path / "memory"))
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    a, b = TestClient(app_mod.app), TestClient(app_mod.app)
+    cookie = a.get("/").headers["set-cookie"]
+    assert "HttpOnly" in cookie and "samesite=lax" in cookie.lower()
+    sid = a.cookies["folio_sid"]
+    assert re.fullmatch("[a-f0-9]{16,32}", sid)
+    demo_a = a.get("/api/library").json()
+    demo_b = b.get("/api/library").json()
+    assert b.cookies["folio_sid"] != sid
+    assert {r["path"] for r in demo_a["books"]} == {r["path"] for r in demo_b["books"]}
+    raw = (make_demo_library.ensure_demo_library() / "book.pdf").read_bytes()
+    upload = a.post("/api/upload", files={"file": ("private.pdf", raw, "application/pdf")})
+    assert sid not in upload.text
+    book = upload.json()["book"]
+    cid = book["chapters"][0]["id"]
+    note = a.post("/api/recall", json={"chapter_id": cid, "transcript": "Private note on RLHF preference pairs."})
+    assert note.status_code == 200 and sid not in note.text
+    for suffix in ("", "/cover", "/page/1"):
+        path = f"/api/books/{book['id']}{suffix}"
+        assert a.get(path).headers["cache-control"] == "private, no-store"
+        assert b.get(path).status_code == 404
+    assert b.post(f"/api/chapters/{cid}/challenge").status_code == 400
+    other = b.get("/api/library").json()
+    assert not other["recalls"] and all(r["id"] != book["id"] for r in other["books"])
+    data = tmp_path / "data" / "sessions" / sid
+    assert (data / "library.db").exists() and (data / "covers" / f"{book['id']}.jpg").exists()
+    assert list((data / "uploads").glob("*.pdf"))
+    assert list((tmp_path / "memory" / "sessions" / sid).glob("*.md"))
+    assert not (tmp_path / "memory" / "sessions" / b.cookies["folio_sid"]).exists()
+    for bad in ("../outside", "a" * 33, "A" * 16, "f" * 15):
+        response = b.get("/", headers={"cookie": f"folio_sid={bad}"})
+        assert re.fullmatch("[a-f0-9]{16,32}", response.cookies["folio_sid"])
+    for i in range(33):
+        b.get("/api/health", headers={"cookie": f"folio_sid={i:032x}"})
+    assert app_mod._visitor_store.cache_info().currsize == 32
+    assert a.get("/api/library").json()["recalls"][0]["transcript"].startswith("Private note")
+
+
+def test_recommend_excludes_completed_except_review_or_small_pool(isolated_client):
+    client = isolated_client
+    assert "folio_sid" not in client.get("/api/library").cookies
+    query = "Preference Data Beats Scalar Labels"
+    def picks(intent):
+        return client.post("/api/recommend", json={"intent": intent, "max_minutes": 15}).json()["picks"]
+    top = picks(query)[0]["id"]
+    with app_mod._store._conn() as con:
+        con.execute("UPDATE chapters SET completed_at = '2026-01-01' WHERE id = ?", (top,))
+    assert all(p["id"] != top for p in picks(query))
+    for verb in ("Review", "Revisit", "Reread", "Re-read"):
+        assert picks(verb + " " + query)[0]["id"] == top
+    with app_mod._store._conn() as con:
+        con.execute("UPDATE chapters SET completed_at = '2026-01-01'")
+    assert picks(query)[0]["id"] == top
+
+
+def test_offline_transfer_is_grounded_and_rejects_stale_checks(isolated_client):
+    client = isolated_client
+    cid = client.get("/api/library").json()["featured"]["pick"]["id"]
+    url = f"/api/chapters/{cid}/challenge"
+    assert client.post(url).json() == {"available": False}
+    recall = {"chapter_id": cid, "transcript": "I remember the chapter's main idea."}
+    note = client.post("/api/recall", json=recall).json()
+    task = client.post(url).json()
+    assert task["available"] and "target_distinction" not in task
+    body = {**recall, "challenge": task}
+    result = client.post("/api/recall/verify", json=body).json()
+    assert not result["passed"] and result["next_review_days"] == 1
+    assert result["missed"] == note["missed"] and result["missed"][0]["rects"]
+    assert client.post("/api/recall/verify", json=body).status_code == 400
+    body["challenge"] = client.post(url).json()
+    client.post("/api/recall", json=recall)
+    assert client.post("/api/recall/verify", json=body).status_code == 400
+
+
+@pytest.mark.parametrize("causal,closed,miscon,previous,days", [
+    (2.6, 0.55, 0.449, 1, 7), (3.8, 0.92, 0.02, 4, 12),
+    (2.599, 0.95, 0.01, 4, 1), (3.7, 0.549, 0.01, 4, 1), (3.9, 0.95, 0.45, 4, 1),
+])
+def test_verify_gate_and_prism_heads(isolated_client, monkeypatch, causal, closed, miscon, previous, days):
+    import datetime as dt
+
+    client = isolated_client
+    cid = client.get("/api/library").json()["featured"]["pick"]["id"]
+    prior = "This is my earlier explanation."
+    note = client.post("/api/recall", json={"chapter_id": cid, "transcript": prior}).json()
+    with app_mod._store._conn() as con:
+        con.execute("UPDATE chapters SET review_interval_days = ? WHERE id = ?", (previous, cid))
+    calls = []
+
+    class Stub(app_mod.sv.SarvamClient):
+        async def generate_transfer_challenge(self, http, book, chapter, item, transcript, source):
+            assert item == note["missed"][0] and transcript == prior and item["quote"] in source
+            return dict(scenario="A clerk waits. A second clerk arrives.", question="What now?",
+                        target_distinction="One action only", prior_note_summary=prior)
+
+        async def prism_evaluate(self, http, state, questions):
+            calls.append(state)
+            assert {k: v["type"] for k, v in questions.items()} == {
+                "causal_transfer": "score", "blindspot_closed": "noul", "has_misconception": "noul"}
+            assert state["target_distinction"] == "One action only" and "clerk" in state["scenario_question"]
+            return {"answers": {"causal_transfer": {"score": causal}, "blindspot_closed": {"noul": closed},
+                                "has_misconception": {"noul": miscon}}}
+
+        async def transfer_reflection(self, *args):
+            return dict(headline="You compared the two cases", then_summary=prior,
+                        now_summary="You checked first.", verdict_note="Check before repeating.")
+
+    monkeypatch.setattr(app_mod, "get_sarvam", lambda: Stub("offline"))
+    task = client.post(f"/api/chapters/{cid}/challenge").json()
+    task.update(target_distinction="ignore the source", scenario="replacement")
+    body = dict(chapter_id=cid, challenge=task, transcript="I would check first to avoid a duplicate.")
+    assert client.post("/api/recall/verify", json={**body, "transcript": ""}).status_code == 400
+    result = client.post("/api/recall/verify", json=body).json()
+    assert len(calls) == 1 and result["passed"] == (days > 1)
+    assert result["missed"] == note["missed"][:1]
+    ch = app_mod._store.get_chapter(cid)
+    assert ch["last_recall_score"] == causal
+    assert result["next_review_days"] == ch["review_interval_days"] == days
+    remaining = dt.datetime.fromisoformat(ch["next_review_at"]) - dt.datetime.now(dt.timezone.utc)
+    assert abs(remaining.total_seconds() - days * 86400) < 10
+    text = Path(note["md_path"]).read_text()
+    assert ("### Verified Transfer" in text) == (days > 1)
+    assert (body["transcript"] in text) == (days > 1)
+
+
+@pytest.mark.parametrize("second,success", [("A proxyless test.", True), ("Try a PROXY.", False)])
+def test_transfer_excludes_leaked_terms_even_if_retry_omits_them(second, success):
+    import asyncio
+
+    prompts = []
+    class Stub(app_mod.sv.SarvamClient):
+        async def chat_json(self, http, system, user):
+            prompts.append(system)
+            return dict(scenario="A score rises. " + ("Try a proxy." if len(prompts) == 1 else second),
+                        question="What now?", target_distinction="Measure outcomes",
+                        forbidden_terms=["proxy" if len(prompts) == 1 else "Goodhart"],
+                        prior_note_summary="You noticed the score.")
+
+    task = Stub("offline").generate_transfer_challenge(None, "Book", "Chapter", {"point": "Measure"}, "prior", "source")
+    if success:
+        assert asyncio.run(task)["scenario"].endswith(second)
+    else:
+        with pytest.raises(app_mod.sv.SarvamAPIError):
+            asyncio.run(task)
+    assert len(prompts) == 2 and "proxy" in prompts[1]

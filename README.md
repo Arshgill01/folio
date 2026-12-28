@@ -56,12 +56,20 @@ Open `http://127.0.0.1:8000`.
 - **Your own Mac folders (local mode):** Click the folder icon → **Downloads & Documents on this Mac** to index your PDFs read-only without moving or renaming any files.
 - **Voice dictation:** Install `ffmpeg` (`brew install ffmpeg`) to enable in-browser microphone conversion for Sarvam Dictate; typed recall works everywhere.
 
+## The Second Thought
+
+After recall, choose **Test with a new situation · 20s** on the reading note. The same option is available in Notes. A due memory check opens it automatically when the latest recall has a missed detail. Type or speak your reasoning on the 30-second sheet. The timer never submits an answer for you.
+
+Folio keeps one active challenge per chapter. The server matches it to the latest recall and uses one Prism call to check causal reasoning, the missed condition and contradictions. A verified answer triples the previous interval with a seven-day minimum and appends a **Verified Transfer** section to the book's Markdown. Other answers return tomorrow. Without an API key, practice stays unverified and follows the one-day schedule.
+
 ## Deploy Publicly on Modal
 
 ```bash
 modal secret create sarvam-api-key SARVAM_API_KEY="$SARVAM_API_KEY"
 modal deploy modal_app.py
 ```
+
+With `FOLIO_PUBLIC_MODE=1`, each visitor receives an HttpOnly, SameSite=Lax `folio_sid` cookie. SQLite, covers and uploads live under `FOLIO_DATA_DIR/sessions/<sid>` and Markdown under `FOLIO_MEMORY_DIR/sessions/<sid>`. The demo PDFs are shared. Each process caches up to 32 stores. Eviction keeps files on disk. Modal's default temporary directories are container-local, so switching or recycling containers can lose access to a session.
 
 ## Architecture
 
@@ -79,4 +87,4 @@ python3 -m pytest -v
 python3 tests/check_ui.py
 ```
 
-Verified with `6/6` automated tests (including Astra audit regressions, all 10 Indian languages, chapter translation, and PDF upload ingestion), desktop `1440×960` + mobile `390×844` Playwright E2E (`0` console errors), and a live read-only 40-PDF real-world scan across `~/Downloads` and `~/Documents`.
+For the opt-in live check, set `SARVAM_API_KEY` and run `python3 tests/live_killtest_second_thought.py`. This uses paid API calls for three generated scenarios, ten Prism judgments and reflections, and one Bulbul WAV. It uses the bundled demo PDFs and a temporary database.

@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import secrets
 import sqlite3
 import time
 from collections import OrderedDict
@@ -228,6 +229,13 @@ class LibraryStore:
                     review_interval_days INTEGER DEFAULT 0,
                     last_recall_score REAL DEFAULT NULL,
                     FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS transfer_challenges (
+                    chapter_id TEXT PRIMARY KEY,
+                    recall_id INTEGER NOT NULL,
+                    token TEXT NOT NULL,
+                    prompt TEXT NOT NULL,
+                    target TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS recalls (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1147,7 +1155,7 @@ class LibraryStore:
         book = self.get_book(book_id)
         if not book:
             raise FileNotFoundError("Book not found.")
-        key = (book_id, page_1based, dpi)
+        key = (book["path"], page_1based, dpi)
         if key in _PAGE_CACHE:
             _PAGE_CACHE.move_to_end(key)
             return _PAGE_CACHE[key]
@@ -1175,7 +1183,7 @@ class LibraryStore:
             return "", safe_page, [], 15.0
         q_words = set(re.findall(r"[a-z0-9]{3,}", clean_q.lower()))
         if not q_words:
-            return clean_q, safe_page, [], 15.0
+            return "", safe_page, [], 15.0
 
         best_score = 0.0
         best_sent = clean_q
@@ -1233,7 +1241,7 @@ class LibraryStore:
                     if rects_out:
                         focus_y = float(rects_out[0]["y"])
         except Exception:
-            return clean_q, safe_page, [], 15.0
+            return "", safe_page, [], 15.0
 
         return best_sent, best_page, rects_out, round(focus_y, 2)
 
@@ -1294,6 +1302,10 @@ class LibraryStore:
             narrowed = [r for r in rows if r["est_min"] <= max_minutes + 8]
             if len(narrowed) >= 2:
                 rows = narrowed
+        if not re.search(r"\b(?:review|revisit|re-?read)(?:ing)?\b", intent, re.I):
+            unread = [r for r in rows if r["completed_at"] is None]
+            if len(unread) >= 2:
+                rows = unread
         # Ensure broad book diversity within the 200-option Prism cap
         by_book: dict[str, list[dict[str, Any]]] = {}
         for r in rows:
@@ -1715,3 +1727,106 @@ class LibraryStore:
             "timings": timings,
             "mode": mode,
         }
+
+    def _transfer_context(self, chapter_id: str):
+        ch = self.get_chapter(chapter_id)
+        if not ch:
+            raise ValueError("Chapter not found.")
+        with self._conn() as con:
+            rec = con.execute(
+                "SELECT * FROM recalls WHERE chapter_id = ? ORDER BY id DESC LIMIT 1", (chapter_id,)
+            ).fetchone()
+        missed = json.loads(rec["missed_json"]) if rec else []
+        if not missed:
+            return ch, rec, None, ""
+        item = missed[0]
+        if not item.get("rects"):
+            item["quote"] = ""
+        source = self.extract_chapter_text_tagged(ch)
+        if item.get("quote"):
+            source = f"[Page {item['page']}] {item['quote']}\n\n{source}"
+        return ch, rec, item, source
+
+    async def build_transfer_challenge(self, chapter_id: str, sarvam: sv.SarvamClient | None = None) -> dict[str, Any]:
+        ch, rec, item, source = self._transfer_context(chapter_id)
+        if not item:
+            return {"available": False}
+        if sarvam:
+            async with httpx.AsyncClient(timeout=60) as http:
+                task = await sarvam.generate_transfer_challenge(
+                    http, ch["book_title"], ch["title"], item, rec["transcript"], source
+                )
+        else:
+            task = {
+                "scenario": "A friend wants to use this idea at work. One assumption from the chapter no longer holds.",
+                "question": "What would you change in their plan, and why?",
+                "prior_note_summary": rec["transcript"][:160],
+                "target_distinction": item["point"],
+            }
+        token = secrets.token_hex(16)
+        prompt = task["scenario"] + " " + task["question"]
+        with self._conn() as con:
+            con.execute(
+                "INSERT OR REPLACE INTO transfer_challenges VALUES (?, ?, ?, ?, ?)",
+                (chapter_id, rec["id"], token, prompt, task["target_distinction"]),
+            )
+        return {"available": True, "token": token, "scenario": task["scenario"],
+                "question": task["question"], "prior_note_summary": task["prior_note_summary"]}
+
+    async def verify_transfer_challenge(
+        self, chapter_id: str, challenge: dict[str, Any], answer_transcript: str,
+        input_mode: str = "text", sarvam: sv.SarvamClient | None = None,
+    ) -> dict[str, Any]:
+        ch, rec, item, source = self._transfer_context(chapter_id)
+        answer = answer_transcript.strip()
+        if len(answer) < 8:
+            raise ValueError("Explain your reasoning in a sentence.")
+        with self._conn() as con:
+            task = con.execute(
+                "SELECT * FROM transfer_challenges WHERE chapter_id = ? AND token = ?",
+                (chapter_id, str(challenge.get("token", ""))),
+            ).fetchone()
+        if not item or not task or task["recall_id"] != rec["id"]:
+            raise ValueError("This check has expired. Open your latest note to try again.")
+
+        passed = False
+        grade = {}
+        if sarvam:
+            async with httpx.AsyncClient(timeout=60) as http:
+                grade = await sarvam.grade_transfer_check(
+                    http, source, rec["transcript"], task["target"], task["prompt"], answer
+                )
+                miscon = grade["misconception_prob"] >= 0.45
+                passed = grade["causal_transfer"] >= 2.6 and grade["blindspot_closed"] >= 0.55 and not miscon
+                reflection = await sarvam.transfer_reflection(
+                    http, ch["book_title"], ch["title"], rec["transcript"], answer, task["target"], passed, source
+                )
+        else:
+            reflection = {
+                "headline": "Compare your reasoning with the passage",
+                "then_summary": rec["transcript"], "now_summary": answer,
+                "verdict_note": "Offline practice can’t verify your answer. Revisit this passage tomorrow.",
+            }
+        days = max(7, ch["review_interval_days"] * 3) if passed else 1
+        next_at = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=days)
+        with self._conn() as con:
+            deleted = con.execute(
+                """DELETE FROM transfer_challenges WHERE chapter_id = ? AND token = ?
+                   AND recall_id = (SELECT MAX(id) FROM recalls WHERE chapter_id = ?)""",
+                (chapter_id, task["token"], chapter_id),
+            )
+            if not deleted.rowcount:
+                raise ValueError("This check has expired. Open your latest note to try again.")
+            con.execute(
+                """UPDATE chapters SET next_review_at = ?, review_interval_days = ?,
+                   last_recall_score = COALESCE(?, last_recall_score) WHERE id = ?""",
+                (next_at.isoformat(), days, grade.get("causal_transfer"), chapter_id),
+            )
+            con.execute("UPDATE recalls SET next_review_at = ? WHERE id = ?", (next_at.isoformat(), rec["id"]))
+            if passed:
+                with Path(rec["md_path"]).open("a", encoding="utf-8") as f:
+                    f.write(f"\n### Verified Transfer\n\n{task['prompt']}\n\n> {answer}\n\n"
+                            f"{reflection['verdict_note']}\n\nNext review: {next_at.date()}\n")
+        return {**reflection, **grade, "passed": passed, "chapter_id": chapter_id,
+                "prior_transcript": rec["transcript"],
+                "next_review_days": days, "missed": [item]}

@@ -197,6 +197,26 @@ textarea.ruled:focus{background:repeating-linear-gradient(transparent 0 35px,#b8
   section.books{padding:24px 0 36px}.books .row{flex-wrap:wrap;position:relative;gap:14px}.books h2{font-size:29px}.filters{width:100%;gap:0;justify-content:space-between}.filters button{font-size:13px;min-height:32px}.filters .icon{position:absolute;right:0;top:1px;padding:0;border:0;width:32px}.filters .current:after{bottom:0}.grid:not(.list){margin-top:19px;grid-template-columns:repeat(2,minmax(0,1fr));gap:27px 23px}.list{grid-template-columns:1fr}.caption{font-size:17px;margin-top:13px}
   .tool{height:60px;padding:0 16px}.tool .primary{gap:6px;min-height:36px;font-size:13px}.tool nav{gap:6px}.tool .icon{width:32px}.pager{position:static;transform:none;gap:2px!important;font-size:13px}.reading{width:100%;padding-top:18px}.prose{padding:28px 6%;min-height:460px;font-size:18px;line-height:1.55}.bottom{padding:0 5%}aside.recap{padding:0 6% 12px}aside.recap h2{font-size:25px}aside.recap p{font-size:16px;line-height:1.4}.paper>.art{height:245px;left:-83%}.paper{padding:30px 0 100px;min-height:calc(100vh - 60px)}.pad{padding:24px 18px;width:93%}.pad h1{font-size:33px;margin:32px 0 16px}.context{gap:10px}.context .cover{width:35px}.context strong{font-size:16px}.context small{font-size:12px}.time{font-size:12px;gap:3px}.time svg{width:15px}.pad textarea.ruled{font-size:18px;height:252px}.note{padding:28px 5%}.note h1{font-size:34px;margin:18px 0}.note .quote{font-size:18px;margin-bottom:22px}.missed{padding:14px 0}.missed strong{font-size:17px}.missed span{font-size:14px}.note .actions{padding-top:16px}.evidence{padding:15px 5% 30px}.crop{aspect-ratio:1/.76}.note h2{font-size:23px}.transcript{display:block;font:18px/1.5 var(--serif);margin:0 0 20px}.transcript mark{color:inherit;background:#f6df9e}
 }
+.second .before{font-size:14px;color:var(--muted);margin:26px 0 16px;line-height:1.5;overflow-wrap:anywhere}
+.second .situation{font:22px/1.42 var(--serif);margin:0}
+.second h1{font-size:32px;line-height:1.12;margin:14px 0 20px}
+.second textarea.ruled{height:144px}
+.second .actions{gap:18px}
+.second .primary{margin-left:auto}
+#challengeBtn{margin-top:14px;color:var(--rust)}
+.delta .quote{margin:6px 0 22px}
+.delta h2{font-size:21px;margin-bottom:0}
+.delta .verdict{line-height:1.55;color:var(--green);margin:0}
+@media(max-width:680px){
+  .shell .tool{display:grid;grid-template-columns:auto 1fr;height:auto;padding:6px 16px;gap:0}
+  .shell .pager{justify-self:end}
+  .shell .tool nav:last-child{grid-column:1/-1;justify-content:space-between}
+  .second .situation{font-size:19px}.second h1{font-size:25px}
+  .second .actions,.delta .actions{gap:10px;font-size:13px;flex-wrap:wrap}
+  .second .primary,.delta .primary{padding:0 10px;gap:5px;font-size:13px}
+  .second .link,.delta .link{gap:5px;font-size:13px}
+  .delta h1{font-size:29px}.delta .quote{margin-bottom:16px}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -358,6 +378,8 @@ const state = {
   recording: false,
   mediaRec: null,
   audioChunks: [],
+  challenge: null,
+  inputMode: 'text',
   recallResult: null,
   gapIdx: 0,
   loadingRec: false,
@@ -577,6 +599,8 @@ function wireShelfEvents(){
 }
 
 function goHome(){
+  stopRecapAudio();
+  state.challenge = null;
   stopRecording(true);
   state.view = 'shelf';
   state.query = '';
@@ -807,7 +831,7 @@ async function openSavedNote(rec){
   try{
     const book = await api(`/api/books/${rec.book_id}`);
     const ch = book.chapters.find(c => c.id === rec.chapter_id) || book.chapters[0];
-    state.reader = { book, chapter: ch, page: ch.start_page, clean: false, reflowMd: '', recapOpen: false, recapData: null };
+    state.reader = { book, chapter: ch, page: ch.start_page, clean: false, translations: {}, reflowMd: '', recapOpen: false, recapData: null };
     state.draft = rec.transcript || '';
     state.recallResult = {
       chapter_id: rec.chapter_id,
@@ -818,7 +842,7 @@ async function openSavedNote(rec){
       nailed: rec.nailed || [],
       missed: rec.missed || [],
       takeaway: rec.takeaway || '',
-      next_review_days: 4,
+      next_review_at: rec.next_review_at,
       md_path: rec.md_path || '',
     };
     state.gapIdx = 0;
@@ -838,10 +862,13 @@ function persistPageProgress(chapterId, page){
 
 function stopRecapAudio(){
   if(state.recapAudio){
-    try{ state.recapAudio.pause(); } catch(_){}
+    state.recapAudio.pause();
+    URL.revokeObjectURL(state.recapAudio.src);
     state.recapAudio = null;
   }
   state.recapSpeaking = false;
+  const btn = $('#listenRecapBtn');
+  if(btn){ btn.classList.remove('speak-active'); btn.innerHTML = icon('speaker') + 'Listen'; }
 }
 
 async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = false){
@@ -865,6 +892,13 @@ async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = f
       recapData: null,
     };
     state.draft = ''; state.started = 0; state.elapsed = 0;
+    state.challenge = null;
+    state.inputMode = 'text';
+    if(startInRecall){
+      state.reader.clean = false;
+      state.reader.recapOpen = false;
+      if(await startChallenge()) return;
+    }
     state.view = startInRecall ? 'recall_input' : 'reader';
     if(!startInRecall) persistPageProgress(ch.id, startP);
     render();
@@ -897,13 +931,18 @@ async function fetchTranslation(langCode){
 }
 
 async function toggleRecapAudio(){
-  if(state.recapSpeaking){ stopRecapAudio(); render(); return; }
+  if(state.recapSpeaking){ stopRecapAudio(); return; }
   const r = state.reader;
   const beats = r?.recapData?.beats?.length ? r.recapData.beats : (r?.recapData?.bullets || []).map(b => ({ lead: '', body: b }));
-  const txt = beats.map(b => `${b.lead ? b.lead + '. ' : ''}${b.body}`).join(' ').trim();
+  const task = state.challenge;
+  const txt = task ? task.scenario + ' ' + task.question : beats.map(b => `${b.lead ? b.lead + '. ' : ''}${b.body}`).join(' ').trim();
   if(!txt){ toast('Wait for the recap to finish loading.'); return; }
+  const btn = $('#listenRecapBtn');
+  btn.innerHTML = icon('speaker') + 'Stop';
+  btn.classList.add('speak-active');
   state.recapSpeaking = true;
-  render();
+  const audio = new Audio();
+  state.recapAudio = audio;
   try{
     const res = await fetch('/api/speak', {
       method: 'POST',
@@ -915,16 +954,14 @@ async function toggleRecapAudio(){
       throw new Error(err.detail || `Audio failed (${res.status})`);
     }
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
-    state.recapAudio = audio;
-    audio.onended = () => { URL.revokeObjectURL(url); stopRecapAudio(); if(state.view === 'reader') render(); };
-    audio.onerror = () => { URL.revokeObjectURL(url); stopRecapAudio(); if(state.view === 'reader') render(); };
+    if(state.recapAudio !== audio) return;
+    audio.src = URL.createObjectURL(blob);
+    audio.onended = audio.onerror = () => { if(state.recapAudio === audio) stopRecapAudio(); };
     await audio.play();
   } catch(err){
+    if(state.recapAudio !== audio) return;
     stopRecapAudio();
     toast(err.message);
-    if(state.view === 'reader') render();
   }
 }
 
@@ -1046,7 +1083,7 @@ function wireReaderEvents(){
     if(state.readLang !== 'en-IN'){ state.readLang = 'en-IN'; r.clean = false; render(); return; }
     r.clean = !r.clean; render(); if(r.clean) fetchReflow();
   });
-  const goRecall = () => { stopRecapAudio(); state.view = 'recall_input'; render(); scrollTo(0,0); };
+  const goRecall = () => { stopRecapAudio(); state.challenge = null; state.inputMode = 'text'; state.view = 'recall_input'; render(); scrollTo(0,0); };
   $('#openRecallBtn')?.addEventListener('click', goRecall);
   $('#bottomRecallBtn')?.addEventListener('click', goRecall);
   // Preload next PDF page silently
@@ -1057,14 +1094,51 @@ function wireReaderEvents(){
 }
 
 /* ==================== VIEW 3A: RULED 60-SECOND RECALL SHEET ==================== */
+async function startChallenge(){
+  const reader = state.reader;
+  const btn = $('#challengeBtn') || $('#heroReadBtn');
+  const label = btn?.innerHTML;
+  if(btn){ btn.disabled = true; btn.textContent = 'Preparing a situation…'; }
+  try{
+    const task = await api(`/api/chapters/${reader.chapter.id}/challenge`, { method: 'POST' });
+    if(reader !== state.reader || !btn?.isConnected) return true;
+    if(!task.available){
+      if(state.view === 'recall') toast('Your latest note has no missed details.');
+      return false;
+    }
+    state.challenge = task;
+    state.draft = ''; state.started = 0; state.elapsed = 0; state.inputMode = 'text';
+    state.view = 'recall_input';
+    render();
+    scrollTo(0, 0);
+    return true;
+  } catch(err){ toast(err.message); return false; }
+  finally { if(btn){ btn.disabled = false; btn.innerHTML = label; } }
+}
+
+function returnToReader(){
+  pauseClock();
+  stopRecording(true);
+  stopRecapAudio();
+  if(state.challenge || state.recallResult?.passed !== undefined){
+    state.draft = ''; state.elapsed = 0; state.recallResult = null;
+  }
+  state.challenge = null;
+  state.view = 'reader';
+  render();
+  if(state.readLang !== 'en-IN' && !state.reader.translations[state.readLang]) fetchTranslation(state.readLang);
+  scrollTo(0, 0);
+}
+
 function startClock(){
-  if(state.started || state.elapsed >= 60) return;
+  const limit = state.challenge ? 30 : 60;
+  if(state.started || state.elapsed >= limit) return;
   state.started = Date.now();
   state.timer = setInterval(() => {
-    const secs = Math.max(0, 60 - state.elapsed - Math.floor((Date.now() - state.started) / 1000));
+    const secs = Math.max(0, limit - state.elapsed - Math.floor((Date.now() - state.started) / 1000));
     const el = $('#clockTime');
-    if(el) el.textContent = secs ? '0:' + String(secs).padStart(2, '0') : '1 min';
-    if(!secs){ clearInterval(state.timer); state.started = 0; state.elapsed = 60; }
+    if(el) el.textContent = secs ? '0:' + String(secs).padStart(2, '0') : (state.challenge ? '0:00' : '1 min');
+    if(!secs){ clearInterval(state.timer); state.started = 0; state.elapsed = limit; }
   }, 250);
 }
 function pauseClock(){
@@ -1074,31 +1148,36 @@ function pauseClock(){
 
 function renderRecallInputView(){
   const r = state.reader, ch = r.chapter;
-  const timeTxt = state.elapsed >= 60 ? '1 min' : state.elapsed ? '0:' + String(60 - state.elapsed).padStart(2, '0') : '1:00';
+  const task = state.challenge;
+  const timeTxt = task ? '0:30' : state.elapsed >= 60 ? '1 min' : state.elapsed ? '0:' + String(60 - state.elapsed).padStart(2, '0') : '1:00';
   return `
     <header class="tool">
       <div class="path">
         <button type="button" class="link" id="padBackBtn">${icon('back')}Reader</button>
-        <span>${esc(cleanChapterTitle(ch.title))}</span>
+        <span>${task ? 'The Second Thought' : esc(cleanChapterTitle(ch.title))}</span>
       </div>
-      <nav><button type="button" id="skipRecallBtn">Skip recall</button></nav>
+      <nav><button type="button" id="skipRecallBtn">${task ? 'Skip check' : 'Skip recall'}</button></nav>
     </header>
     <main class="paper">
       ${artHtml}
-      <section class="pad">
+      <section class="pad ${task ? 'second' : ''}">
         <div class="context row">
           <span class="cover"><img alt="" src="${r.book.cover_url}"></span>
           <div>
-            <strong>${esc(cleanChapterTitle(ch.title))}</strong>
+            <strong>${task ? 'The Second Thought' : esc(cleanChapterTitle(ch.title))}</strong>
             <small>Chapter ${ch.idx || 1} · pp. ${ch.start_page}–${ch.end_page}</small>
           </div>
           <div class="row time">${icon('clock')}<span id="clockTime">${timeTxt}</span></div>
         </div>
-        <h1>What stayed with you?</h1>
-        <textarea id="recallText" class="ruled" placeholder="Try explaining it to a friend, from memory…" aria-label="Your recall">${esc(state.draft)}</textarea>
+        ${task ? `
+          <p class="before">Before · ${esc(task.prior_note_summary)}</p>
+          <p class="situation">${esc(task.scenario)}</p>
+          <h1>${esc(task.question)}</h1>` : '<h1>What stayed with you?</h1>'}
+        <textarea id="recallText" class="ruled" placeholder="${task ? 'Explain your choice in a sentence…' : 'Try explaining it to a friend, from memory…'}" aria-label="${task ? 'Your answer' : 'Your recall'}">${esc(state.draft)}</textarea>
         <div class="actions">
+          ${task && state.lib.live_api_configured !== false ? `<button type="button" class="link" id="listenRecapBtn">${icon('speaker')}Listen</button>` : ''}
           <button type="button" class="link ${state.recording ? 'speak-active' : ''}" id="speakBtn">${icon('mic')}<span id="speakLbl">${state.recording ? 'Stop recording' : 'Speak'}</span></button>
-          <button type="button" class="primary" id="checkRecallBtn">${state.grading ? 'Checking…' : `Check recall ${icon('arrow')}`}</button>
+          <button type="button" class="primary" id="checkRecallBtn">${state.grading ? 'Checking…' : `Check ${task ? 'answer' : 'recall'} ${icon('arrow')}`}</button>
         </div>
         <p role="status" class="status" id="recallStatus"></p>
       </section>
@@ -1108,14 +1187,16 @@ function renderRecallInputView(){
 function wireRecallInputEvents(){
   const ta = $('#recallText');
   ta?.addEventListener('input', () => { state.draft = ta.value; startClock(); });
-  $('#padBackBtn')?.addEventListener('click', () => { pauseClock(); stopRecording(true); state.view = 'reader'; render(); });
+  $('#padBackBtn')?.addEventListener('click', returnToReader);
+  $('#listenRecapBtn')?.addEventListener('click', toggleRecapAudio);
   $('#skipRecallBtn')?.addEventListener('click', () => { pauseClock(); goHome(); });
   $('#speakBtn')?.addEventListener('click', toggleRecording);
   $('#checkRecallBtn')?.addEventListener('click', submitRecall);
-  setTimeout(() => ta?.focus(), 40);
+  if(!state.challenge) setTimeout(() => ta?.focus(), 40);
 }
 
 async function toggleRecording(){
+  stopRecapAudio();
   if(state.recording){ stopRecording(false); return; }
   try{
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -1137,6 +1218,7 @@ async function toggleRecording(){
       if($('#speakLbl')) $('#speakLbl').textContent = 'Transcribing…';
       try{
         const res = await api('/api/dictate', { method: 'POST', body: fd });
+        state.inputMode = 'voice';
         state.draft = (state.draft ? state.draft + ' ' : '') + res.text;
         const ta = $('#recallText');
         if(ta) ta.value = state.draft;
@@ -1175,16 +1257,20 @@ async function submitRecall(){
   pauseClock();
   stopRecording(true);
   state.draft = txt;
+  stopRecapAudio();
   state.grading = true;
   const btn = $('#checkRecallBtn');
   if(btn){ btn.disabled = true; btn.textContent = 'Checking…'; }
   try{
-    const res = await api('/api/recall', {
+    const task = state.challenge;
+    const res = await api(task ? '/api/recall/verify' : '/api/recall', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chapter_id: state.reader.chapter.id, transcript: txt, input_mode: 'text' }),
+      body: JSON.stringify({ chapter_id: state.reader.chapter.id, transcript: txt, input_mode: state.inputMode, challenge: task }),
     });
-    state.lib = res.library;
+    if(!btn.isConnected) return;
+    state.lib = { ...state.lib, ...res.library };
+    state.challenge = null;
     state.recallResult = res;
     state.gapIdx = 0;
     state.view = 'recall';
@@ -1192,7 +1278,7 @@ async function submitRecall(){
     scrollTo(0, 0);
   } catch(err){
     if($('#recallStatus')) $('#recallStatus').textContent = err.message;
-    if(btn){ btn.disabled = false; btn.innerHTML = `Check recall ${icon('arrow')}`; }
+    if(btn){ btn.disabled = false; btn.innerHTML = `Check ${state.challenge ? 'answer' : 'recall'} ${icon('arrow')}`; }
   } finally {
     state.grading = false;
   }
@@ -1227,6 +1313,7 @@ function renderRecallReviewView(){
   const missed = res.missed || [];
   if(state.gapIdx >= missed.length) state.gapIdx = 0;
   const headline = res.headline || 'You held onto the chapter’s core idea.';
+  const transfer = 'passed' in res;
   const headingSub = missed.length === 1 ? 'One detail to revisit' : missed.length > 1 ? 'Two details to revisit' : 'Nothing major missed';
 
   return `
@@ -1240,7 +1327,20 @@ function renderRecallReviewView(){
       </nav>
     </header>
     <main class="review">
-      <section class="note">
+      <section class="note ${transfer ? 'delta' : ''}">
+        ${transfer ? `
+        <div class="tag">${icon('mark')}The Second Thought</div>
+        <h1>${esc(headline)}</h1>
+        <h2>What you said before</h2>
+        <p class="quote">“${esc(res.prior_transcript)}”</p>
+        <h2>What you noticed now</h2>
+        <p class="quote">“${esc(state.draft)}”</p>
+        <p class="verdict">${esc(res.verdict_note)}</p>
+        <div class="review-meta">${res.passed ? `Saved to ReadingMemory · Next review in ${res.next_review_days} days` : 'Next review tomorrow'}</div>
+        <div class="actions">
+          <button type="button" class="link" id="doneLibBtn">Back to library ${icon('arrow')}</button>
+          <button type="button" class="primary" id="continueBtn">Continue reading ${icon('arrow')}</button>
+        </div>` : `
         <div class="tag">${icon('mark')}Your recall</div>
         <h1>${esc(headline)}</h1>
         <p class="quote">“${esc(state.draft)}”</p>
@@ -1253,11 +1353,12 @@ function renderRecallReviewView(){
               <span>${esc(m.point || '')}</span>
             </button>
           `).join('')}` : ''}
-        <div class="review-meta">Saved to ReadingMemory · Next review in ${res.next_review_days} days</div>
+        ${missed.length ? `<button type="button" class="link" id="challengeBtn">Test with a new situation · 20s ${icon('arrow')}</button>` : ''}
+        <div class="review-meta">Saved to ReadingMemory · ${res.next_review_at ? 'Review scheduled for ' + new Date(res.next_review_at).toLocaleDateString() : res.next_review_days === 1 ? 'Next review tomorrow' : `Next review in ${res.next_review_days} days`}</div>
         <div class="actions">
           <button type="button" class="link" id="tryAgainBtn">Try again</button>
           <button type="button" class="primary" id="doneLibBtn">Back to library ${icon('arrow')}</button>
-        </div>
+        </div>`}
       </section>
       <section aria-live="polite" class="evidence" id="evidencePane">
         ${buildEvidenceHtml()}
@@ -1268,8 +1369,10 @@ function renderRecallReviewView(){
 function wireRecallReviewEvents(){
   $('#revBackBtn')?.addEventListener('click', goHome);
   $('#doneLibBtn')?.addEventListener('click', goHome);
+  $('#challengeBtn')?.addEventListener('click', startChallenge);
+  $('#continueBtn')?.addEventListener('click', returnToReader);
   $('#tryAgainBtn')?.addEventListener('click', () => {
-    state.draft = ''; state.started = 0; state.elapsed = 0;
+    state.draft = ''; state.started = 0; state.elapsed = 0; state.inputMode = 'text';
     state.view = 'recall_input';
     render();
   });
@@ -1295,9 +1398,8 @@ function wireEvidenceJump(){
     if(state.reader){
       state.reader.page = Math.max(state.reader.chapter.start_page, Math.min(state.reader.chapter.end_page, p));
       state.reader.clean = false;
-      state.view = 'reader';
-      render();
-      scrollTo(0, 0);
+      state.readLang = 'en-IN';
+      returnToReader();
     }
   });
 }
@@ -1311,6 +1413,7 @@ function downloadMarkdownNote(){
     '',
     `${r.book.title} · pp. ${ch.start_page}–${ch.end_page}`,
     '',
+    ...('passed' in res ? [res.passed ? '### Verified Transfer' : '### The Second Thought', '', `> ${res.prior_transcript}`, '', res.verdict_note, ''] : []),
     `> ${state.draft}`,
     '',
     ...(res.missed || []).flatMap(m => [`## ${m.lead || 'Detail'} (p. ${m.page})`, '', m.point || '', m.quote ? `> “${m.quote}”` : '', '']),
@@ -1332,7 +1435,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if(e.key === 'Escape'){
-    if(state.view === 'recall' || state.view === 'recall_input'){ state.view = 'reader'; render(); }
+    if(state.view === 'recall' || state.view === 'recall_input') returnToReader();
     else if(state.view === 'reader'){ goHome(); }
     return;
   }

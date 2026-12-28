@@ -3,14 +3,18 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import secrets
 import time
 from collections import defaultdict
+from contextvars import ContextVar
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import library as lib_mod
@@ -19,15 +23,53 @@ import sarvam as sv
 
 ROOT = Path(__file__).resolve().parent
 STATIC_DIR = ROOT / "static"
+_visitor = ContextVar[str]("folio_sid")
 
-app = FastAPI(title="Folio", version="1.1.0")
+
+class LibraryResponse(JSONResponse):
+    def render(self, content: Any) -> bytes:
+        body = super().render(content)
+        # Hosted file paths contain the HttpOnly session credential.
+        sid = _visitor.get(None)
+        return body.replace(f"/sessions/{sid}".encode(), b"") if sid else body
+
+
+app = FastAPI(title="Folio", version="1.1.0", default_response_class=LibraryResponse)
 
 _store: lib_mod.LibraryStore | None = None
 _rate_hits: dict[str, list[float]] = defaultdict(list)
 
 
+@app.middleware("http")
+async def visitor_session(request: Request, call_next):
+    if not _is_public_mode():
+        return await call_next(request)
+    cookie = request.cookies.get("folio_sid", "")
+    sid = cookie if re.fullmatch(r"[a-f0-9]{16,32}", cookie) else secrets.token_hex(16)
+    token = _visitor.set(sid)
+    try:
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "private, no-store"
+        if cookie != sid:
+            response.set_cookie("folio_sid", sid, httponly=True, samesite="lax", secure=request.url.scheme == "https")
+        return response
+    finally:
+        _visitor.reset(token)
+
+
+@lru_cache(maxsize=32)
+def _visitor_store(data: Path, memory: Path, sid: str) -> lib_mod.LibraryStore:
+    return lib_mod.LibraryStore(data / "sessions" / sid, memory / "sessions" / sid)
+
+
 def get_store() -> lib_mod.LibraryStore:
     global _store
+    if _is_public_mode():
+        return _visitor_store(
+            Path(os.environ.get("FOLIO_DATA_DIR", Path.home() / ".folio")),
+            Path(os.environ.get("FOLIO_MEMORY_DIR", Path.home() / "ReadingMemory")),
+            _visitor.get(),
+        )
     if _store is None:
         _store = lib_mod.LibraryStore()
     return _store
@@ -90,6 +132,10 @@ class RecallRequest(BaseModel):
     input_mode: str = "text"
 
 
+class VerifyRequest(RecallRequest):
+    challenge: dict[str, Any]
+
+
 class ProgressRequest(BaseModel):
     page: int
 
@@ -140,7 +186,11 @@ async def get_library() -> dict[str, Any]:
     store = get_store()
     if store.count_books() == 0:
         demo_dir = make_demo_library.ensure_demo_library()
-        await store.scan_folders([demo_dir], sarvam=get_sarvam(), min_pages=4, max_files=30, clear_existing=False)
+        # Reuse the shared demo PDFs without paying for live triage on every visitor's first load.
+        await store.scan_folders(
+            [demo_dir], sarvam=None if _is_public_mode() else get_sarvam(),
+            min_pages=4, max_files=30, clear_existing=False,
+        )
     state = store.get_library_state()
     state["live_api_configured"] = bool(os.environ.get("SARVAM_API_KEY", "").strip())
     state["public_mode"] = _is_public_mode()
@@ -384,6 +434,33 @@ async def submit_recall(req: RecallRequest, request: Request) -> dict[str, Any]:
             sarvam=get_sarvam(),
         )
         result["library"] = get_store().get_library_state()
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except sv.SarvamAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/chapters/{chapter_id}/challenge")
+async def challenge(chapter_id: str, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
+    try:
+        return await get_store().build_transfer_challenge(chapter_id, sarvam=get_sarvam())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except sv.SarvamAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/recall/verify")
+async def verify(req: VerifyRequest, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
+    store = get_store()
+    try:
+        result = await store.verify_transfer_challenge(
+            req.chapter_id, req.challenge, req.transcript, req.input_mode, get_sarvam()
+        )
+        result["library"] = store.get_library_state()
         return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
