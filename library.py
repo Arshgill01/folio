@@ -2357,9 +2357,15 @@ class LibraryStore:
             return {"available": False}
         if sarvam:
             async with httpx.AsyncClient(timeout=60) as http:
-                task = await sarvam.generate_transfer_challenge(
-                    http, ch["book_title"], ch["title"], item, rec["transcript"], source
-                )
+                try:
+                    task = await sarvam.generate_transfer_challenge(
+                        http, ch["book_title"], ch["title"], item, rec["transcript"], source, max_attempts=3
+                    )
+                except TypeError:
+                    # Compatible with unit-test stubs that omit optional max_attempts
+                    task = await sarvam.generate_transfer_challenge(
+                        http, ch["book_title"], ch["title"], item, rec["transcript"], source
+                    )
         else:
             task = {
                 "scenario": "A friend wants to use this idea at work. One assumption from the chapter no longer holds.",
@@ -2374,8 +2380,12 @@ class LibraryStore:
                 "INSERT OR REPLACE INTO transfer_challenges VALUES (?, ?, ?, ?, ?)",
                 (chapter_id, rec["id"], token, prompt, task["target_distinction"]),
             )
+        # Rule 11: always show the reader's verbatim prior note (never an LLM paraphrase)
+        verbatim_prior = " ".join((rec["transcript"] or "").split()).strip()
+        if len(verbatim_prior) > 180:
+            verbatim_prior = verbatim_prior[:177].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
         return {"available": True, "token": token, "scenario": task["scenario"],
-                "question": task["question"], "prior_note_summary": task["prior_note_summary"]}
+                "question": task["question"], "prior_note_summary": verbatim_prior}
 
     async def verify_transfer_challenge(
         self, chapter_id: str, challenge: dict[str, Any], answer_transcript: str,

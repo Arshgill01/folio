@@ -1072,8 +1072,10 @@ async function unfoldParagraph(blockIdx, paragraphText){
     if(state.reader === r && r.unfoldReqId === reqId){
       r.unfolded = res;
       r.unfolding = false;
-      render();
-      scrollMobileUnfoldIntoView();
+      if(state.view === 'reader'){
+        render();
+        scrollMobileUnfoldIntoView();
+      }
     }
   } catch(err){
     toast(err.message);
@@ -1081,7 +1083,7 @@ async function unfoldParagraph(blockIdx, paragraphText){
       r.unfolding = false;
       r.selectedBlockIdx = null;
       r.selectedParagraphText = '';
-      render();
+      if(state.view === 'reader') render();
     }
   }
 }
@@ -1219,17 +1221,13 @@ function renderReaderView(){
     <button type="button" class="primary" id="openRecallBtn">Recall ${icon('arrow')}</button>`;
 
   const u = r.unfolded;
-  // Rule 12: avoid two long walls of duplicate prose in narrow Indian-language margin — keep crisp translation + 1 concise intuition line
-  const compactGloss = u?.gloss
-    ? (u.translated_paragraph
-        ? ((u.gloss.match(/[^.!?।]+[.!?।]?/) || [u.gloss])[0] || '').trim()
-        : u.gloss)
-    : '';
+  // Rule 12: show crisp technical-term-preserving translation in Indian-language mode (zero duplicate wall), or 2-sentence gloss in English mode
   const unfoldInnerHtml = r.unfolding && !u
     ? `<p class="recap-loading" style="color:var(--muted)">Unfolding passage…</p>`
     : u
-      ? `${u.translated_paragraph ? `<p class="unfold-trans">${esc(u.translated_paragraph)}</p>` : ''}
-         ${compactGloss ? `<p class="unfold-gloss">${esc(compactGloss)}</p>` : ''}
+      ? `${u.translated_paragraph
+            ? `<p class="unfold-trans">${esc(u.translated_paragraph)}</p>`
+            : `<p class="unfold-gloss">${esc(u.gloss)}</p>`}
          ${u.anchor_terms?.length ? `<div class="unfold-terms">${u.anchor_terms.map(esc).join(' &middot; ')}</div>` : ''}`
       : '';
 
@@ -1249,7 +1247,12 @@ function renderReaderView(){
           <h2>Previously</h2>
           ${!r.recapData
             ? `<p class="recap-loading" style="color:var(--muted)">Preparing brief recap…</p>`
-            : beats.map(b => `<p>${b.lead ? `<b>${esc(b.lead)}</b> ` : ''}${esc(b.body)}</p>`).join('')}
+            : beats.map(b => {
+                const lead = (b.lead || '').trim();
+                const body = (b.body || '').trim();
+                const showLead = lead && !body.toLowerCase().startsWith(lead.toLowerCase());
+                return `<p>${showLead ? `<b>${esc(lead)}</b> ` : ''}${esc(body)}</p>`;
+              }).join('')}
           <div class="recap-foot">
             ${r.recapData ? `<button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenRecapBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button>` : ''}
             <button type="button" class="link" id="hideRecapBtn">Hide recap ${icon('x')}</button>
@@ -1406,7 +1409,7 @@ function wireReaderEvents(){
       if(state.readLang !== 'en-IN') fetchPageTranslation(r.page, state.readLang);
     }
   });
-  const goRecall = () => { stopRecapAudio(); state.challenge = null; state.inputMode = 'text'; state.view = 'recall_input'; render(); scrollTo(0,0); };
+  const goRecall = () => { closeUnfoldedMargin(); stopRecapAudio(); state.challenge = null; state.inputMode = 'text'; state.view = 'recall_input'; render(); scrollTo(0,0); };
   $('#openRecallBtn')?.addEventListener('click', goRecall);
   $('#bottomRecallBtn')?.addEventListener('click', goRecall);
   // Preload next PDF page silently
@@ -1419,12 +1422,13 @@ function wireReaderEvents(){
 /* ==================== VIEW 3A: RULED 60-SECOND RECALL SHEET ==================== */
 async function startChallenge(){
   const reader = state.reader;
+  const startView = state.view;
   const btn = $('#challengeBtn') || $('#heroReadBtn');
   const label = btn?.innerHTML;
   if(btn){ btn.disabled = true; btn.textContent = 'Preparing a situation…'; }
   try{
     const task = await api(`/api/chapters/${reader.chapter.id}/challenge`, { method: 'POST' });
-    if(reader !== state.reader || !btn?.isConnected) return true;
+    if(reader !== state.reader || state.view !== startView) return true;
     if(!task.available){
       if(state.view === 'recall') toast('Your latest note has no missed details.');
       return false;
@@ -1436,7 +1440,7 @@ async function startChallenge(){
     scrollTo(0, 0);
     return true;
   } catch(err){ toast(err.message); return false; }
-  finally { if(btn){ btn.disabled = false; btn.innerHTML = label; } }
+  finally { if(btn && btn.isConnected){ btn.disabled = false; btn.innerHTML = label; } }
 }
 
 function returnToReader(){
@@ -1449,7 +1453,12 @@ function returnToReader(){
   state.challenge = null;
   state.view = 'reader';
   render();
-  if(state.readLang !== 'en-IN' && !state.reader.translations[state.readLang]) fetchTranslation(state.readLang);
+  if(state.reader){
+    fetchPageBlocks(state.reader.page);
+    if(state.reader.clean && state.readLang !== 'en-IN'){
+      fetchPageTranslation(state.reader.page, state.readLang);
+    }
+  }
   scrollTo(0, 0);
 }
 
@@ -1493,7 +1502,7 @@ function renderRecallInputView(){
           <div class="row time">${icon('clock')}<span id="clockTime">${timeTxt}</span></div>
         </div>
         ${task ? `
-          <p class="before">Before · ${esc(task.prior_note_summary)}</p>
+          <p class="before">Before · “${esc(task.prior_note_summary)}”</p>
           <p class="situation">${esc(task.scenario)}</p>
           <h1>${esc(task.question)}</h1>` : '<h1>What stayed with you?</h1>'}
         <textarea id="recallText" class="ruled" placeholder="${task ? 'Explain your choice in a sentence…' : 'Try explaining it to a friend, from memory…'}" aria-label="${task ? 'Your answer' : 'Your recall'}">${esc(state.draft)}</textarea>
@@ -1584,14 +1593,15 @@ async function submitRecall(){
   state.grading = true;
   const btn = $('#checkRecallBtn');
   if(btn){ btn.disabled = true; btn.textContent = 'Checking…'; }
+  const reader = state.reader;
   try{
     const task = state.challenge;
     const res = await api(task ? '/api/recall/verify' : '/api/recall', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chapter_id: state.reader.chapter.id, transcript: txt, input_mode: state.inputMode, challenge: task }),
+      body: JSON.stringify({ chapter_id: reader.chapter.id, transcript: txt, input_mode: state.inputMode, challenge: task }),
     });
-    if(!btn.isConnected) return;
+    if(state.reader !== reader || state.view !== 'recall_input') return;
     state.lib = { ...state.lib, ...res.library };
     state.challenge = null;
     state.recallResult = res;
@@ -1683,7 +1693,7 @@ function renderRecallReviewView(){
         <h2>What you noticed now</h2>
         <p class="quote">“${esc(state.draft)}”</p>
         <p class="verdict">${esc(res.verdict_note)}</p>
-        <div class="review-meta">${res.passed ? `Saved to ReadingMemory · Next review in ${res.next_review_days} days` : 'Next review tomorrow'}</div>
+        <div class="review-meta">${res.passed ? `Saved for review · Next review in ${res.next_review_days} days` : 'Next review tomorrow'}</div>
         <div class="actions">
           <button type="button" class="link" id="doneLibBtn">Back to library ${icon('arrow')}</button>
           <button type="button" class="primary" id="continueBtn">Continue reading ${icon('arrow')}</button>
@@ -1695,12 +1705,12 @@ function renderRecallReviewView(){
           <h2>${headingSub}</h2>
           ${missed.map((m, i) => `
             <button type="button" class="missed" data-gap="${i}" aria-pressed="${state.evidenceSource === 'missed' && i === state.gapIdx}">
-              <strong>${esc(m.lead || 'Detail worth revisiting')}</strong>
+              <strong>${esc(m.lead ? m.lead.charAt(0).toUpperCase() + m.lead.slice(1) : 'Detail worth revisiting')}</strong>
               <small>p. ${m.page}${icon('arrow')}</small>
               <span>${esc(m.point || '')}</span>
             </button>
           `).join('')}` : ''}
-        ${missed.length ? `<button type="button" class="link" id="challengeBtn">Test with a new situation · 20s ${icon('arrow')}</button>` : ''}
+        ${missed.length ? `<button type="button" class="link" id="challengeBtn">Test with a new situation ${icon('arrow')}</button>` : ''}
         ${echo ? `
           <div class="shelf-echo-sec">
             <h2>Across your shelf</h2>
@@ -1716,7 +1726,7 @@ function renderRecallReviewView(){
               </span>
             </button>
           </div>` : ''}
-        <div class="review-meta">Saved to ReadingMemory · ${res.next_review_at ? 'Review scheduled for ' + new Date(res.next_review_at).toLocaleDateString() : res.next_review_days === 1 ? 'Next review tomorrow' : `Next review in ${res.next_review_days} days`}</div>
+        <div class="review-meta">Saved for review · ${res.next_review_at ? new Date(res.next_review_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : res.next_review_days === 1 ? 'Next review tomorrow' : `Next review in ${res.next_review_days} days`}</div>
         <div class="actions">
           <button type="button" class="link" id="tryAgainBtn">Try again</button>
           <button type="button" class="primary" id="doneLibBtn">Back to library ${icon('arrow')}</button>
