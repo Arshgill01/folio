@@ -1,14 +1,20 @@
 """Unit & API integration tests for Folio (library indexing, duplicate detection, chapter rendering, recall & Markdown export)."""
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 import app as app_mod
 import library as lib_mod
 import make_demo_library
+import sarvam as sv
 
 
 @pytest.fixture()
@@ -564,3 +570,205 @@ def test_silence_gate_suppresses_unrelated_books_and_unverified_quotes(tmp_path:
         )
     )
     assert res_halluc["echo"] is None
+
+
+def test_page_specific_translate_returns_distinct_pages_and_chunks_past_2400_chars(
+    isolated_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Page-specific /translate extracts ONLY the requested page (never frozen on Page 1 or truncated at 2,400 chars)."""
+    lib = isolated_client.get("/api/library").json()
+    rlhf = next(b for b in lib["books"] if "Reinforcement Learning" in b["title"])
+    rlhf_full = isolated_client.get(f"/api/books/{rlhf['id']}").json()
+    ch2 = next(c for c in rlhf_full["chapters"] if c["start_page"] == 5)
+
+    # 1. Offline mode: Page 5 vs Page 6 return distinct page-specific text
+    p5_off = isolated_client.post(
+        f"/api/chapters/{ch2['id']}/translate",
+        json={"target_language": "hi-IN", "page": 5},
+    )
+    p6_off = isolated_client.post(
+        f"/api/chapters/{ch2['id']}/translate",
+        json={"target_language": "hi-IN", "page": 6},
+    )
+    assert p5_off.status_code == 200 and p6_off.status_code == 200
+    txt5 = p5_off.json()["translated_text"]
+    txt6 = p6_off.json()["translated_text"]
+    assert p5_off.json()["page"] == 5
+    assert p6_off.json()["page"] == 6
+    assert txt5 != txt6
+    assert "Goodhart's Law" in txt5 and "rubber band" in txt5
+    assert "Direct Preference Optimization" not in txt5
+    assert "Direct Preference Optimization" in txt6 and "two curves" in txt6
+    assert "rubber band" not in txt6
+
+    # 2. Stubbed live translator verifies full-page chunking beyond 2,400 chars without truncation
+    seen_inputs: list[str] = []
+
+    class StubTranslateSarvam:
+        async def translate_text(
+            self,
+            http,
+            text: str,
+            target_language_code: str,
+            source_language_code: str = "en-IN",
+            *,
+            max_chunks: int = 10,
+            preserve_terms=None,
+        ):
+            seen_inputs.append(text)
+            chunks = sv._split_translation_chunks(text, max_chars=860, max_chunks=max_chunks)
+            return {
+                "translated_text": "\n\n".join(f"[HI] {c}" for c in chunks),
+                "target_language": target_language_code,
+                "model": "sarvam-translate:v1",
+                "elapsed_ms": 5,
+            }
+
+    monkeypatch.setattr(app_mod, "get_sarvam", lambda: StubTranslateSarvam())
+    p5_live = isolated_client.post(
+        f"/api/chapters/{ch2['id']}/translate",
+        json={"target_language": "hi-IN", "page": 5},
+    ).json()
+    p6_live = isolated_client.post(
+        f"/api/chapters/{ch2['id']}/translate",
+        json={"target_language": "hi-IN", "page": 6},
+    ).json()
+    assert p5_live["translated_text"] != p6_live["translated_text"]
+    assert "KL-divergence" in seen_inputs[0] and "Direct Preference Optimization" not in seen_inputs[0]
+    assert "Direct Preference Optimization" in seen_inputs[1] and "rubber band" not in seen_inputs[1]
+
+    # Verify _split_translation_chunks preserves content well beyond 2,400 chars
+    long_page = "\n\n".join([f"Paragraph {i}: " + ("steady queue latency and backpressure. " * 14) for i in range(7)])
+    assert len(long_page) > 3500
+    split_chunks = sv._split_translation_chunks(long_page, max_chars=860, max_chunks=10)
+    rejoined = "\n\n".join(split_chunks)
+    assert "Paragraph 0:" in rejoined and "Paragraph 6:" in rejoined
+
+
+def test_spatial_blocks_single_crux_rule5_and_scanned_zero_fabrication(
+    isolated_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Verify /blocks geometry, Anti-Slop Rule 5 (<=1 crux/page, friction >= 2.4), caching, and Rule 9 on 0-text scans."""
+    lib = isolated_client.get("/api/library").json()
+    rlhf = next(b for b in lib["books"] if "Reinforcement Learning" in b["title"])
+    ch2 = next(c for c in isolated_client.get(f"/api/books/{rlhf['id']}").json()["chapters"] if c["start_page"] == 5)
+
+    calls = {"prism": 0}
+
+    class StubCruxSarvam:
+        async def score_page_crux(self, http, paragraphs: list[str]):
+            calls["prism"] += 1
+            # Two paragraphs exceed 2.4, but Rule 5 must mark ONLY the single highest paragraph!
+            scores = [2.62, 3.14, 1.75][: len(paragraphs)]
+            best_i = max(range(len(scores)), key=lambda i: scores[i])
+            return {"scores": scores, "crux_idx": best_i if scores[best_i] >= 2.4 else None, "elapsed_ms": 12}
+
+    monkeypatch.setattr(app_mod, "get_sarvam", lambda: StubCruxSarvam())
+
+    r1 = isolated_client.get(f"/api/chapters/{ch2['id']}/blocks?page=5")
+    assert r1.status_code == 200
+    b1 = r1.json()
+    assert len(b1["blocks"]) == 3
+    for blk in b1["blocks"]:
+        assert 0.0 <= blk["x"] <= 100.0
+        assert 0.0 <= blk["y"] <= 100.0
+        assert 1.0 <= blk["w"] <= 100.0
+        assert 0.8 <= blk["h"] <= 100.0
+        assert len(blk["text"]) >= 35
+        assert "REINFORCEMENT LEARNING FROM HUMAN FEEDBACK" not in blk["text"]
+
+    crux_blocks = [blk for blk in b1["blocks"] if blk["is_crux"]]
+    assert len(crux_blocks) == 1
+    assert crux_blocks[0]["idx"] == 1
+    assert "KL-divergence" in crux_blocks[0]["text"]
+    assert calls["prism"] == 1
+
+    # Flipping back hits in-memory (chapter_id, page) cache with 0 extra Prism calls
+    r2 = isolated_client.get(f"/api/chapters/{ch2['id']}/blocks?page=5")
+    assert r2.status_code == 200
+    assert r2.json()["mode"] == "cached"
+    assert calls["prism"] == 1
+
+    # Anti-Slop Rule 9: Scanned 0-text PDF returns empty spatial blocks cleanly — zero fabricated highlight boxes
+    scanned = next(b for b in lib["books"] if b["needs_ocr"])
+    scan_ch = isolated_client.get(f"/api/books/{scanned['id']}").json()["chapters"][0]
+    rs = isolated_client.get(f"/api/chapters/{scan_ch['id']}/blocks?page={scan_ch['start_page']}")
+    assert rs.status_code == 200
+    assert rs.json()["blocks"] == []
+    assert rs.json()["crux_idx"] is None
+
+
+def test_unfold_endpoint_spoiler_free_and_bilingual_term_preservation(
+    isolated_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Verify /unfold never leaks future paragraphs/pages and preserves canonical technical terms in Indian languages."""
+    lib = isolated_client.get("/api/library").json()
+    rlhf = next(b for b in lib["books"] if "Reinforcement Learning" in b["title"])
+    ch2 = next(c for c in isolated_client.get(f"/api/books/{rlhf['id']}").json()["chapters"] if c["start_page"] == 5)
+    blocks = isolated_client.get(f"/api/chapters/{ch2['id']}/blocks?page=5").json()["blocks"]
+
+    captured: dict[str, str] = {}
+
+    class StubUnfoldSarvam:
+        async def unfold_paragraph(self, http, *, book_title, chapter_title, paragraph_text, preceding_text=""):
+            captured["preceding_text"] = preceding_text
+            captured["paragraph_text"] = paragraph_text
+            return {
+                "gloss": "Without the KL-divergence penalty, PPO exploits proxy loopholes instead of improving real quality. This reward hacking is Goodhart's Law in action.",
+                "anchor_terms": ["KL-divergence", "PPO", "Goodhart's Law"],
+                "preserve_terms": ["KL-divergence", "PPO", "Goodhart's Law"],
+                "english_rendering": "",
+                "elapsed_ms": 18,
+            }
+
+        async def translate_text(
+            self,
+            http,
+            text,
+            target_language_code,
+            source_language_code="en-IN",
+            *,
+            max_chunks=10,
+            preserve_terms=None,
+        ):
+            masked, mapping = sv._protect_technical_terms(text, preserve_terms)
+            simulated = f"हिन्दी अनुवाद: {masked}"
+            return {
+                "translated_text": sv._restore_technical_terms(simulated, mapping),
+                "target_language": target_language_code,
+                "model": "sarvam-translate:v1",
+                "elapsed_ms": 9,
+            }
+
+    monkeypatch.setattr(app_mod, "get_sarvam", lambda: StubUnfoldSarvam())
+
+    res = isolated_client.post(
+        f"/api/chapters/{ch2['id']}/unfold",
+        json={
+            "page": 5,
+            "block_idx": 1,
+            "paragraph_text": blocks[1]["text"],
+            "language_code": "hi-IN",
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+
+    # Strictly spoiler-free: preceding_text has Block 0, NEVER Block 2 ("rubber band") or Page 6 ("Direct Preference Optimization")
+    assert "core online loop of RLHF" in captured["preceding_text"]
+    assert "rubber band" not in captured["preceding_text"]
+    assert "Direct Preference Optimization" not in captured["preceding_text"]
+
+    # Bilingual response fields & canonical technical terms preserved
+    assert body["page"] == 5
+    assert body["block_idx"] == 1
+    assert body["language_code"] == "hi-IN"
+    assert body["language_native"] == "हिन्दी"
+    assert "KL-divergence" in body["translated_paragraph"]
+    assert "KL-divergence" in body["gloss"]
+    assert "PPO" in body["gloss"]
+    assert body["anchor_terms"] == ["KL-divergence", "PPO", "Goodhart's Law"]
+    assert len(body["spoken_text"]) > 20

@@ -127,16 +127,36 @@ dialog p{margin-top:12px;color:var(--muted)}
 button:disabled{opacity:.32;cursor:default;pointer-events:none}
 .reading{width:min(1200px,93%);margin:auto;display:grid;grid-template-columns:minmax(230px,295px) minmax(0,830px);gap:5%;justify-content:center;align-items:start;padding:32px 0 65px}
 .reading.solo{grid-template-columns:minmax(0,830px)}
-aside.recap{padding-top:32px}
+aside.recap{padding-top:32px;position:sticky;top:88px}
+aside.recap.unfold-aside{padding-top:10px;top:80px}
 .spot{height:126px;position:relative;isolation:isolate;border-radius:50% 50% 48% 48% / 80% 80% 20% 20%;clip-path:ellipse(49% 50%)}
+aside.recap.unfold-aside .spot{height:92px}
 .spot .art{left:-77%;right:-8%}
 aside.recap h2{font-size:35px;margin:25px 0 18px}
+aside.recap.unfold-aside h2{font-size:29px;line-height:1.18;margin:14px 0 10px}
 aside.recap p{font:19px/1.52 var(--serif);margin:14px 0;color:#3a5046;letter-spacing:-.01em}
 aside.recap p b{color:var(--ink);font-weight:600}
 aside.recap .link{color:var(--muted);font-size:13px}
-.page,.prose{background:#fff;position:relative;box-shadow:0 1px 2px #3835251a,0 8px 28px #24281a0c}
+.unfold-trans{color:var(--ink)!important;font:16.5px/1.5 var(--serif)!important;border-left:2px solid #d7b673;padding-left:13px;margin:10px 0 12px!important}
+.unfold-gloss{font:15.8px/1.48 var(--serif)!important;color:#3a5046!important;margin:10px 0!important}
+.unfold-terms{font-size:12.5px;line-height:1.4;color:var(--muted);margin-top:10px;letter-spacing:.01em}
+aside.recap.unfold-aside .recap-foot{margin-top:14px}
+.unfold-mobile{display:none}
+.page,.prose{background:#fff;position:relative;isolation:isolate;box-shadow:0 1px 2px #3835251a,0 8px 28px #24281a0c}
 .page img{width:100%;display:block}
-.prose{padding:8% 10% 10%;min-height:600px;font:20px/1.68 var(--serif);white-space:pre-wrap;color:var(--ink)}
+.para-hit{position:absolute;display:block;padding:0;border-radius:3px;background:transparent;cursor:pointer;z-index:2;transition:background .16s ease}
+.para-hit:hover{background:#edcd8628}
+.para-hit:focus-visible{outline:1.5px solid #a7422688;outline-offset:3px}
+.para-hit.is-crux::before{content:"";position:absolute;left:-10px;top:6%;bottom:6%;width:2px;border-radius:1px;background:var(--rust);opacity:.68;pointer-events:none;transition:opacity .16s ease}
+.para-hit.is-crux:hover::before,.para-hit.is-crux.active::before{opacity:1}
+.reader-hl{z-index:1;border-radius:2px}
+.prose{padding:8% 10% 10%;min-height:600px;font:20px/1.68 var(--serif);color:var(--ink)}
+.prose-para{margin:0 0 1.05em;padding:4px 8px;margin-inline:-8px;border-radius:4px;cursor:pointer;position:relative;transition:background .16s ease}
+.prose-para:last-child{margin-bottom:0}
+.prose-para:hover{background:#edcd8626}
+.prose-para.active{background:#ffdb776e}
+.prose-para.is-crux::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:2px;border-radius:1px;background:var(--rust);opacity:.68}
+.prose-heading{font:600 24px/1.26 var(--serif);margin:0 0 .85em;color:var(--ink)}
 .bottom{margin:28px auto}
 .bottom button:last-child{margin-left:auto}
 
@@ -203,13 +223,13 @@ textarea.ruled:focus{background:repeating-linear-gradient(transparent 0 35px,#b8
   .wrap{width:91%}.bar nav{gap:22px}.grid:not(.list){gap:20px}.hero .wrap{min-height:370px}.path span{display:none}.note{padding:42px 6%}.review{grid-template-columns:48% 52%}.reading{gap:4%}.evidence{padding:24px 4%}.note .actions .primary{font-size:14px;padding:0 12px}.caption{font-size:16px}.search{margin:0}
 }
 @media(max-width:850px){
-  .grid:not(.list){grid-template-columns:repeat(3,1fr);gap:35px 28px}.bar{gap:12px}.bar nav{gap:17px}.hero .wrap{min-height:340px}.hero h1{font-size:43px;width:58vw}.hero .origin{font-size:14px;max-width:49vw}.filters{gap:20px}.books h2{font-size:28px}.reading{display:block;width:min(94%,720px);padding-top:20px}aside.recap{padding:0 5% 18px}.spot{display:none}aside.recap h2{margin:0 0 12px;font-size:28px}aside.recap p{font-size:17px;margin:8px 0}.review{display:block}.note{padding:40px 7%}.evidence{padding:30px 6% 60px}.tool{gap:10px}.tool nav{gap:12px}.tool .primary{padding:0 12px}
+  .grid:not(.list){grid-template-columns:repeat(3,1fr);gap:35px 28px}.bar{gap:12px}.bar nav{gap:17px}.hero .wrap{min-height:340px}.hero h1{font-size:43px;width:58vw}.hero .origin{font-size:14px;max-width:49vw}.filters{gap:20px}.books h2{font-size:28px}.reading{display:block;width:min(94%,720px);padding-top:20px}aside.recap{padding:0 5% 18px;position:static}.spot{display:none}aside.recap h2{margin:0 0 12px;font-size:28px}aside.recap p{font-size:17px;margin:8px 0}.review{display:block}.note{padding:40px 7%}.evidence{padding:30px 6% 60px}.tool{gap:10px}.tool nav{gap:12px}.tool .primary{padding:0 12px}
 }
 @media(max-width:680px){
   .desktop{display:none!important}.mobile{display:inline-flex}.bar{height:auto;display:grid;grid-template-columns:1fr auto;gap:12px 0;padding:14px 0}.wrap{width:calc(100% - 40px)}.brand{font-size:29px;justify-self:start}.brand svg{width:26px;height:30px}.bar nav{gap:23px}.bar .icon{width:28px;height:36px}.search{grid-row:2;grid-column:1/-1;width:100%;height:42px;padding:0 8px 0 12px;gap:8px}.search input{font-size:14px}.bar .current:after{bottom:-6px}
   .hero .wrap{padding:24px 0 137px;min-height:355px}.hero.matched .wrap{padding:24px 0 137px}.hero .art{top:auto;height:160px;left:-48%;mask-image:linear-gradient(transparent,black 26%)}.hero h1,.hero h1.long{width:100%;font-size:clamp(34px,9vw,45px);line-height:1.06;margin:15px 0 12px}.hero h1.long{font-size:32px}.meta{font-size:13px;gap:8px}.tag{font-size:11px;gap:6px}.meta .tag{margin-right:4px}.meta .tag:after{width:18px;margin-left:6px}.origin{align-items:flex-start}.origin svg{margin-top:1px}.hero .origin{max-width:100%;font-size:14px}.hook{font-size:18px;max-width:100%;margin-top:12px}.actions{margin-top:22px;gap:18px}.primary,.secondary{min-height:43px;font-size:14px;padding:0 15px;gap:10px}
   section.books{padding:24px 0 36px}.books .row{flex-wrap:wrap;position:relative;gap:14px}.books h2{font-size:29px}.filters{width:100%;gap:0;justify-content:space-between}.filters button{font-size:13px;min-height:32px}.filters .icon{position:absolute;right:0;top:1px;padding:0;border:0;width:32px}.filters .current:after{bottom:0}.grid:not(.list){margin-top:19px;grid-template-columns:repeat(2,minmax(0,1fr));gap:27px 23px}.list{grid-template-columns:1fr}.caption{font-size:17px;margin-top:13px}
-  .tool{height:60px;padding:0 16px}.tool .primary{gap:6px;min-height:36px;font-size:13px}.tool nav{gap:6px}.tool .icon{width:32px}.pager{position:static;transform:none;gap:2px!important;font-size:13px}.reading{width:100%;padding-top:18px}.prose{padding:28px 6%;min-height:460px;font-size:18px;line-height:1.55}.bottom{padding:0 5%}aside.recap{padding:0 6% 12px}aside.recap h2{font-size:25px}aside.recap p{font-size:16px;line-height:1.4}.paper>.art{height:245px;left:-83%}.paper{padding:30px 0 100px;min-height:calc(100vh - 60px)}.pad{padding:24px 18px;width:93%}.pad h1{font-size:33px;margin:32px 0 16px}.context{gap:10px}.context .cover{width:35px}.context strong{font-size:16px}.context small{font-size:12px}.time{font-size:12px;gap:3px}.time svg{width:15px}.pad textarea.ruled{font-size:18px;height:252px}.note{padding:28px 5%}.note h1{font-size:34px;margin:18px 0}.note .quote{font-size:18px;margin-bottom:22px}.missed{padding:14px 0}.missed strong{font-size:17px}.missed span{font-size:14px}.shelf-echo-sec{margin-top:20px}.shelf-echo{padding:14px 0}.shelf-echo strong{font-size:17px}.shelf-echo .echo-line{font-size:14px}.note .actions{padding-top:16px}.evidence{padding:15px 5% 30px}.evidence .row{font-size:13px}.crop{aspect-ratio:1/.76}.note h2{font-size:23px}.transcript{display:block;font:18px/1.5 var(--serif);margin:0 0 20px}.transcript mark{color:inherit;background:#f6df9e}
+  .tool{height:60px;padding:0 12px;gap:6px}.tool .primary{gap:5px;min-height:34px;font-size:12.5px;padding:0 10px}.tool nav{gap:5px}.tool .icon{width:28px}.tool .lang-select{max-width:102px;font-size:12.5px}.pager{position:static;transform:none;gap:1px!important;font-size:12.5px}.pager .icon{width:26px}.reading{width:100%;padding-top:14px}.prose{padding:28px 6%;min-height:460px;font-size:18px;line-height:1.55}.bottom{padding:0 5%}aside.recap{padding:0 6% 12px}aside.recap.unfold-aside{display:none!important}aside.recap h2{font-size:25px}aside.recap p{font-size:16px;line-height:1.4}.unfold-mobile{display:block;margin:12px 4% 4px;padding:15px 17px;background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--rust);border-radius:8px;box-shadow:0 4px 18px #24281a12}.unfold-mobile h3{font-size:21px;line-height:1.2}.unfold-mobile .unfold-trans{font-size:15.5px!important;line-height:1.48!important;margin:9px 0!important}.unfold-mobile .unfold-gloss{font-size:14.5px!important;line-height:1.46!important;margin:8px 0!important}.para-hit.is-crux::before{left:-6px}.paper>.art{height:245px;left:-83%}.paper{padding:30px 0 100px;min-height:calc(100vh - 60px)}.pad{padding:24px 18px;width:93%}.pad h1{font-size:33px;margin:32px 0 16px}.context{gap:10px}.context .cover{width:35px}.context strong{font-size:16px}.context small{font-size:12px}.time{font-size:12px;gap:3px}.time svg{width:15px}.pad textarea.ruled{font-size:18px;height:252px}.note{padding:28px 5%}.note h1{font-size:34px;margin:18px 0}.note .quote{font-size:18px;margin-bottom:22px}.missed{padding:14px 0}.missed strong{font-size:17px}.missed span{font-size:14px}.shelf-echo-sec{margin-top:20px}.shelf-echo{padding:14px 0}.shelf-echo strong{font-size:17px}.shelf-echo .echo-line{font-size:14px}.note .actions{padding-top:16px}.evidence{padding:15px 5% 30px}.evidence .row{font-size:13px}.crop{aspect-ratio:1/.76}.note h2{font-size:23px}.transcript{display:block;font:18px/1.5 var(--serif);margin:0 0 20px}.transcript mark{color:inherit;background:#f6df9e}
 }
 .second .before{font-size:14px;color:var(--muted);margin:26px 0 16px;line-height:1.5;overflow-wrap:anywhere}
 .second .situation{font:22px/1.42 var(--serif);margin:0}
@@ -222,7 +242,7 @@ textarea.ruled:focus{background:repeating-linear-gradient(transparent 0 35px,#b8
 .delta h2{font-size:21px;margin-bottom:0}
 .delta .verdict{line-height:1.55;color:var(--green);margin:0}
 @media(max-width:680px){
-  .shell .tool{display:grid;grid-template-columns:auto 1fr;height:auto;padding:6px 16px;gap:0}
+  .shell .tool{display:grid;grid-template-columns:auto 1fr;height:auto;padding:6px 12px;gap:4px 8px}
   .shell .pager{justify-self:end}
   .shell .tool nav:last-child{grid-column:1/-1;justify-content:space-between}
   .second .situation{font-size:19px}.second h1{font-size:25px}
@@ -842,11 +862,32 @@ function openNotesDialog(){
   });
 }
 
+function makeReaderState(book, chapter, startP, { clean = false, recapOpen = false } = {}){
+  return {
+    book,
+    chapter,
+    page: startP,
+    clean,
+    reflowMd: '',
+    translations: {}, // keyed by `${chapter.id}:${page}:${langCode}`
+    translatingKey: '',
+    pageBlocks: {}, // keyed by page number -> { blocks, crux_idx }
+    selectedBlockIdx: null,
+    selectedParagraphText: '',
+    unfolding: false,
+    unfolded: null,
+    unfoldCache: {}, // keyed by `${chapter.id}:${page}:${blockIdx}:${langCode}`
+    unfoldReqId: 0,
+    recapOpen,
+    recapData: null,
+  };
+}
+
 async function openSavedNote(rec){
   try{
     const book = await api(`/api/books/${rec.book_id}`);
     const ch = book.chapters.find(c => c.id === rec.chapter_id) || book.chapters[0];
-    state.reader = { book, chapter: ch, page: ch.start_page, clean: false, translations: {}, reflowMd: '', recapOpen: false, recapData: null };
+    state.reader = makeReaderState(book, ch, ch.start_page, { clean: false, recapOpen: false });
     state.draft = rec.transcript || '';
     state.recallResult = {
       chapter_id: rec.chapter_id,
@@ -868,7 +909,7 @@ async function openSavedNote(rec){
   } catch(err){ toast(err.message); }
 }
 
-/* ==================== VIEW 2: READER + ILLUSTRATED MARGIN RECAP ==================== */
+/* ==================== VIEW 2: READER + ILLUSTRATED BILINGUAL / CRUX MARGIN ==================== */
 function persistPageProgress(chapterId, page){
   fetch(`/api/chapters/${encodeURIComponent(chapterId)}/progress`, {
     method: 'POST',
@@ -884,8 +925,25 @@ function stopRecapAudio(){
     state.recapAudio = null;
   }
   state.recapSpeaking = false;
-  const btn = $('#listenRecapBtn');
-  if(btn){ btn.classList.remove('speak-active'); btn.innerHTML = icon('speaker') + 'Listen'; }
+  ['#listenRecapBtn', '#listenUnfoldBtn', '#listenUnfoldMobBtn'].forEach(sel => {
+    const btn = $(sel);
+    if(btn){ btn.classList.remove('speak-active'); btn.innerHTML = icon('speaker') + 'Listen'; }
+  });
+}
+
+function closeUnfoldedMargin(){
+  const r = state.reader;
+  if(!r) return;
+  stopRecapAudio();
+  r.selectedBlockIdx = null;
+  r.selectedParagraphText = '';
+  r.unfolding = false;
+  r.unfolded = null;
+  r.unfoldReqId = (r.unfoldReqId || 0) + 1;
+}
+
+function translationCacheKey(chapterId, page, langCode){
+  return `${chapterId}:${page}:${langCode}`;
 }
 
 async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = false){
@@ -899,15 +957,10 @@ async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = f
     const startP = Math.max(ch.start_page, Math.min(ch.end_page, desired));
     const isMobile = matchMedia('(max-width:680px)').matches;
     const hasPrior = ch.idx > 1;
-    state.reader = {
-      book, chapter: ch, page: startP,
+    state.reader = makeReaderState(book, ch, startP, {
       clean: isMobile && !book.needs_ocr,
-      reflowMd: '',
-      translations: {},
-      translating: false,
       recapOpen: hasPrior,
-      recapData: null,
-    };
+    });
     state.draft = ''; state.started = 0; state.elapsed = 0;
     state.challenge = null;
     state.inputMode = 'text';
@@ -920,43 +973,133 @@ async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = f
     if(!startInRecall) persistPageProgress(ch.id, startP);
     render();
     scrollTo(0, 0);
-    if(!startInRecall && hasPrior) fetchRecap();
-    if(!startInRecall && state.reader.clean) fetchReflow();
+    if(!startInRecall){
+      fetchPageBlocks(startP);
+      if(hasPrior) fetchRecap();
+      if(state.reader.clean){
+        fetchReflow();
+        if(state.readLang !== 'en-IN') fetchPageTranslation(startP, state.readLang);
+      }
+    }
   } catch(err){ toast(err.message); }
 }
 
-async function fetchTranslation(langCode){
+function changeReaderPage(newPage){
+  const r = state.reader;
+  if(!r) return;
+  const clamped = Math.max(r.chapter.start_page, Math.min(r.chapter.end_page, newPage));
+  if(clamped === r.page) return;
+  closeUnfoldedMargin();
+  r.page = clamped;
+  persistPageProgress(r.chapter.id, r.page);
+  render();
+  scrollTo(0, 0);
+  fetchPageBlocks(r.page);
+  if(r.clean && state.readLang !== 'en-IN'){
+    fetchPageTranslation(r.page, state.readLang);
+  }
+}
+
+async function fetchPageBlocks(pageNum){
+  const r = state.reader;
+  if(!r || r.pageBlocks[pageNum]) return;
+  try{
+    const res = await api(`/api/chapters/${encodeURIComponent(r.chapter.id)}/blocks?page=${pageNum}`);
+    r.pageBlocks[pageNum] = res;
+    if(state.view === 'reader' && state.reader === r && r.page === pageNum) render();
+  } catch(_){
+    r.pageBlocks[pageNum] = { blocks: [], crux_idx: null };
+  }
+}
+
+async function fetchPageTranslation(pageNum, langCode){
   const r = state.reader;
   if(!r || langCode === 'en-IN') return;
-  if(r.translations[langCode]){ render(); return; }
-  r.translating = true;
+  const tKey = translationCacheKey(r.chapter.id, pageNum, langCode);
+  if(r.translations[tKey]){ render(); return; }
+  r.translatingKey = tKey;
   render();
   try{
-    const res = await api(`/api/chapters/${r.chapter.id}/translate`, {
+    const res = await api(`/api/chapters/${encodeURIComponent(r.chapter.id)}/translate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target_language: langCode, source_language: 'en-IN' }),
+      body: JSON.stringify({ target_language: langCode, source_language: 'en-IN', page: pageNum }),
     });
-    r.translations[langCode] = res.translated_text;
+    r.translations[tKey] = res.translated_text;
   } catch(err){
     toast(err.message);
-    state.readLang = 'en-IN';
   } finally {
-    r.translating = false;
+    if(r.translatingKey === tKey) r.translatingKey = '';
     if(state.view === 'reader' && state.reader === r) render();
   }
 }
 
-async function toggleRecapAudio(){
-  if(state.recapSpeaking){ stopRecapAudio(); return; }
+async function unfoldParagraph(blockIdx, paragraphText){
   const r = state.reader;
-  const beats = r?.recapData?.beats?.length ? r.recapData.beats : (r?.recapData?.bullets || []).map(b => ({ lead: '', body: b }));
-  const task = state.challenge;
-  const txt = task ? task.scenario + ' ' + task.question : beats.map(b => `${b.lead ? b.lead + '. ' : ''}${b.body}`).join(' ').trim();
-  if(!txt){ toast('Wait for the recap to finish loading.'); return; }
-  const btn = $('#listenRecapBtn');
-  btn.innerHTML = icon('speaker') + 'Stop';
-  btn.classList.add('speak-active');
+  if(!r || !paragraphText) return;
+  stopRecapAudio();
+  const pageNum = r.page;
+  const langCode = state.readLang;
+  const cKey = `${r.chapter.id}:${pageNum}:${blockIdx}:${langCode}`;
+  r.selectedBlockIdx = blockIdx;
+  r.selectedParagraphText = paragraphText;
+
+  if(r.unfoldCache[cKey]){
+    r.unfolding = false;
+    r.unfolded = r.unfoldCache[cKey];
+    render();
+    scrollMobileUnfoldIntoView();
+    return;
+  }
+
+  const reqId = (r.unfoldReqId = (r.unfoldReqId || 0) + 1);
+  r.unfolding = true;
+  r.unfolded = null;
+  render();
+  scrollMobileUnfoldIntoView();
+  try{
+    const res = await api(`/api/chapters/${encodeURIComponent(r.chapter.id)}/unfold`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        page: pageNum,
+        block_idx: blockIdx,
+        paragraph_text: paragraphText,
+        language_code: langCode,
+      }),
+    });
+    r.unfoldCache[cKey] = res;
+    if(state.reader === r && r.unfoldReqId === reqId){
+      r.unfolded = res;
+      r.unfolding = false;
+      render();
+      scrollMobileUnfoldIntoView();
+    }
+  } catch(err){
+    toast(err.message);
+    if(state.reader === r && r.unfoldReqId === reqId){
+      r.unfolding = false;
+      r.selectedBlockIdx = null;
+      r.selectedParagraphText = '';
+      render();
+    }
+  }
+}
+
+function scrollMobileUnfoldIntoView(){
+  if(matchMedia('(max-width:680px)').matches){
+    setTimeout(() => {
+      $('#unfoldMobileCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 30);
+  }
+}
+
+async function playSpokenText(txt, langCode, btnSel = '#listenRecapBtn'){
+  if(state.recapSpeaking){ stopRecapAudio(); return; }
+  const cleanTxt = (txt || '').trim();
+  if(!cleanTxt){ toast('Wait for the margin note to finish loading.'); return; }
+  const btn = $(btnSel);
+  if(btn){ btn.innerHTML = icon('speaker') + 'Stop'; btn.classList.add('speak-active'); }
   state.recapSpeaking = true;
   const audio = new Audio();
   state.recapAudio = audio;
@@ -964,7 +1107,7 @@ async function toggleRecapAudio(){
     const res = await fetch('/api/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: txt, language_code: state.readLang }),
+      body: JSON.stringify({ text: cleanTxt, language_code: langCode || state.readLang }),
     });
     if(!res.ok){
       const err = await res.json().catch(() => ({}));
@@ -980,6 +1123,21 @@ async function toggleRecapAudio(){
     stopRecapAudio();
     toast(err.message);
   }
+}
+
+async function toggleRecapAudio(){
+  const r = state.reader;
+  const beats = r?.recapData?.beats?.length ? r.recapData.beats : (r?.recapData?.bullets || []).map(b => ({ lead: '', body: b }));
+  const task = state.challenge;
+  const txt = task ? task.scenario + ' ' + task.question : beats.map(b => `${b.lead ? b.lead + '. ' : ''}${b.body}`).join(' ').trim();
+  await playSpokenText(txt, state.readLang, '#listenRecapBtn');
+}
+
+async function toggleUnfoldAudio(){
+  const u = state.reader?.unfolded;
+  if(!u) return;
+  const btnSel = matchMedia('(max-width:680px)').matches ? '#listenUnfoldMobBtn' : '#listenUnfoldBtn';
+  await playSpokenText(u.spoken_text || `${u.translated_paragraph || ''} ${u.gloss || ''}`, u.language_code || state.readLang, btnSel);
 }
 
 async function fetchRecap(){
@@ -1004,15 +1162,41 @@ async function fetchReflow(){
   }
 }
 
+function extractCleanPageParagraphs(reflowMd, pageNum){
+  if(!reflowMd) return [];
+  const parts = reflowMd.split(/^###\s+Page\s+(\d+)\s*$/m);
+  let raw = reflowMd;
+  if(parts.length >= 3){
+    raw = '';
+    for(let i = 1; i < parts.length - 1; i += 2){
+      if(Number(parts[i]) === pageNum){ raw = parts[i + 1]; break; }
+    }
+  }
+  return raw
+    .split(/\n{2,}/)
+    .map(p => p.replace(/\s+/g, ' ').trim())
+    .filter((p, idx, arr) => {
+      if(!p) return false;
+      const letters = (p.match(/[A-Za-z]/g) || []).length;
+      if(idx === 0 && p.length <= 96 && letters >= 3 && p === p.toUpperCase()) return false;
+      if(idx === arr.length - 1 && /^(?:page\s*)?[\divxlcdm]+$/i.test(p)) return false;
+      return true;
+    });
+}
+
 function renderReaderView(){
   const r = state.reader;
   const ch = r.chapter;
   const rel = r.page - ch.start_page + 1;
   const total = Math.max(1, ch.end_page - ch.start_page + 1);
-  const showRecap = r.recapOpen;
+  const isUnfoldActive = r.selectedBlockIdx !== null && (r.unfolding || Boolean(r.unfolded));
+  const showLeftMargin = isUnfoldActive || r.recapOpen;
   const beats = r.recapData?.beats?.length
     ? r.recapData.beats
     : (r.recapData?.bullets || []).map(b => ({ lead: '', body: b }));
+
+  const langObj = state.languages.find(l => l.code === state.readLang) || state.languages[0];
+  const unfoldHeading = state.readLang === 'en-IN' ? 'Closer look' : `In ${langObj.native}`;
 
   const pager = `
     <nav class="pager">
@@ -1026,7 +1210,7 @@ function renderReaderView(){
   ).join('');
 
   const tools = `
-    ${!showRecap ? `<button type="button" class="desktop" id="showRecapBtn">Previously</button>` : ''}
+    ${!showLeftMargin ? `<button type="button" class="desktop" id="showRecapBtn">Previously</button>` : ''}
     <select id="langSel" class="lang-select" aria-label="Reading language">${langOpts}</select>
     <button type="button" id="toggleCleanBtn" aria-label="Toggle clean text">
       <span class="desktop">${r.clean ? 'Original PDF' : 'Clean text'}</span>
@@ -1034,26 +1218,105 @@ function renderReaderView(){
     </button>
     <button type="button" class="primary" id="openRecallBtn">Recall ${icon('arrow')}</button>`;
 
-  const recapAside = showRecap ? `
-    <aside class="recap">
-      <div class="spot">${artHtml}</div>
-      <h2>Previously</h2>
-      ${!r.recapData
-        ? `<p class="recap-loading" style="color:var(--muted)">Preparing brief recap…</p>`
-        : beats.map(b => `<p>${b.lead ? `<b>${esc(b.lead)}</b> ` : ''}${esc(b.body)}</p>`).join('')}
-      <div class="recap-foot">
-        ${r.recapData ? `<button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenRecapBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button>` : ''}
-        <button type="button" class="link" id="hideRecapBtn">Hide recap ${icon('x')}</button>
-      </div>
-    </aside>` : '';
+  const u = r.unfolded;
+  // Rule 12: avoid two long walls of duplicate prose in narrow Indian-language margin — keep crisp translation + 1 concise intuition line
+  const compactGloss = u?.gloss
+    ? (u.translated_paragraph
+        ? ((u.gloss.match(/[^.!?।]+[.!?।]?/) || [u.gloss])[0] || '').trim()
+        : u.gloss)
+    : '';
+  const unfoldInnerHtml = r.unfolding && !u
+    ? `<p class="recap-loading" style="color:var(--muted)">Unfolding passage…</p>`
+    : u
+      ? `${u.translated_paragraph ? `<p class="unfold-trans">${esc(u.translated_paragraph)}</p>` : ''}
+         ${compactGloss ? `<p class="unfold-gloss">${esc(compactGloss)}</p>` : ''}
+         ${u.anchor_terms?.length ? `<div class="unfold-terms">${u.anchor_terms.map(esc).join(' &middot; ')}</div>` : ''}`
+      : '';
 
-  const isTranslated = state.readLang !== 'en-IN';
-  const proseText = isTranslated
-    ? (r.translating ? 'Translating chapter via Sarvam Translate…' : (r.translations[state.readLang] || 'Translating chapter…'))
-    : (r.reflowMd || 'Preparing clean text…');
-  const pageBody = (r.clean || isTranslated)
-    ? `<article class="prose">${esc(proseText)}</article>`
-    : `<div class="page"><img class="page-sheet" src="/api/books/${encodeURIComponent(r.book.id)}/page/${r.page}?dpi=175" alt="Page ${r.page}"></div>`;
+  const recapAside = isUnfoldActive
+    ? `<aside class="recap unfold-aside" aria-live="polite">
+        <div class="spot">${artHtml}</div>
+        <h2>${esc(unfoldHeading)}</h2>
+        ${unfoldInnerHtml}
+        <div class="recap-foot">
+          ${u ? `<button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenUnfoldBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button>` : ''}
+          <button type="button" class="link" id="closeUnfoldBtn">Return to text ${icon('x')}</button>
+        </div>
+      </aside>`
+    : r.recapOpen
+      ? `<aside class="recap">
+          <div class="spot">${artHtml}</div>
+          <h2>Previously</h2>
+          ${!r.recapData
+            ? `<p class="recap-loading" style="color:var(--muted)">Preparing brief recap…</p>`
+            : beats.map(b => `<p>${b.lead ? `<b>${esc(b.lead)}</b> ` : ''}${esc(b.body)}</p>`).join('')}
+          <div class="recap-foot">
+            ${r.recapData ? `<button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenRecapBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button>` : ''}
+            <button type="button" class="link" id="hideRecapBtn">Hide recap ${icon('x')}</button>
+          </div>
+        </aside>`
+      : '';
+
+  const mobileUnfoldCard = isUnfoldActive ? `
+    <section class="unfold-mobile" id="unfoldMobileCard" aria-live="polite">
+      <div class="row">
+        <h3>${esc(unfoldHeading)}</h3>
+        <button type="button" class="link" id="closeUnfoldMobBtn">Close ${icon('x')}</button>
+      </div>
+      ${unfoldInnerHtml}
+      ${u ? `<div class="recap-foot" style="margin-top:12px"><button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenUnfoldMobBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button></div>` : ''}
+    </section>` : '';
+
+  const pageBlocks = r.pageBlocks[r.page]?.blocks || [];
+  let pageBody = '';
+  if(r.clean){
+    const isTranslated = state.readLang !== 'en-IN';
+    const tKey = translationCacheKey(ch.id, r.page, state.readLang);
+    if(isTranslated && (r.translatingKey === tKey || !r.translations[tKey])){
+      pageBody = `<article class="prose"><p style="color:var(--muted)">Translating page ${r.page} into ${esc(langObj.native)}…</p></article>`;
+    } else {
+      const displayParas = isTranslated
+        ? (r.translations[tKey] || '').split(/\n{2,}/).map(s => s.trim()).filter(Boolean)
+        : (pageBlocks.length
+            ? extractCleanPageParagraphs(r.reflowMd, r.page)
+            : extractCleanPageParagraphs(r.reflowMd, r.page));
+      const fallbackParas = displayParas.length ? displayParas : pageBlocks.map(b => b.text);
+      if(!fallbackParas.length){
+        pageBody = `<article class="prose"><p style="color:var(--muted)">${r.reflowMd ? 'No reflowed text on this page.' : 'Preparing clean text…'}</p></article>`;
+      } else {
+        let bodyIdx = 0;
+        const parasHtml = fallbackParas.map((p) => {
+          const isShortHeading = !isTranslated && p.length < 80 && !/[.!?][”’"')]*\s*$/.test(p);
+          if(isShortHeading){
+            return `<h3 class="prose-heading">${esc(p)}</h3>`;
+          }
+          const bIdx = bodyIdx++;
+          const srcText = pageBlocks[bIdx]?.text || p;
+          const isCrux = Boolean(pageBlocks[bIdx]?.is_crux);
+          const isActive = r.selectedBlockIdx === bIdx;
+          return `<p class="prose-para ${isActive ? 'active' : ''} ${isCrux ? 'is-crux' : ''}" tabindex="0" role="button" data-clean-bidx="${bIdx}" data-src-para="${esc(srcText)}">${esc(p)}</p>`;
+        }).join('');
+        pageBody = `<article class="prose">${parasHtml}</article>`;
+      }
+    }
+  } else {
+    const activeBlk = pageBlocks.find(b => b.idx === r.selectedBlockIdx);
+    const hlHtml = activeBlk
+      ? `<i class="highlight reader-hl" style="left:${Math.max(0, activeBlk.x - 0.35)}%;top:${Math.max(0, activeBlk.y - 0.25)}%;width:${Math.min(100, activeBlk.w + 0.7)}%;height:${activeBlk.h + 0.5}%"></i>`
+      : '';
+    const hitsHtml = pageBlocks.map(b => `
+      <button type="button" class="para-hit ${b.is_crux ? 'is-crux' : ''} ${r.selectedBlockIdx === b.idx ? 'active' : ''}"
+        data-block-idx="${b.idx}"
+        aria-label="Unfold paragraph ${b.idx + 1}"
+        aria-pressed="${r.selectedBlockIdx === b.idx}"
+        style="left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%"></button>`).join('');
+    pageBody = `
+      <div class="page">
+        <img class="page-sheet" src="/api/books/${encodeURIComponent(r.book.id)}/page/${r.page}?dpi=175" alt="Page ${r.page}">
+        ${hlHtml}
+        ${hitsHtml}
+      </div>`;
+  }
 
   const bottomAction = r.page < ch.end_page
     ? `<button type="button" class="primary" id="bottomNextBtn">Next page ${icon('arrow')}</button>`
@@ -1062,16 +1325,17 @@ function renderReaderView(){
   return `
     <div class="shell">
       <header class="tool">
-        <div class="path"><button type="button" class="link" id="readerBackBtn">${icon('back')}Library</button></div>
+        <div class="path"><button type="button" class="link" id="readerBackBtn" aria-label="Back to library">${icon('back')}<span class="desktop">Library</span></button></div>
         ${pager}
         <nav>${tools}</nav>
       </header>
-      <main class="reading ${showRecap ? '' : 'solo'}">
+      <main class="reading ${showLeftMargin ? '' : 'solo'}">
         ${recapAside}
         <div>
           ${pageBody}
+          ${mobileUnfoldCard}
           <div class="row bottom">
-            ${!showRecap ? `<button type="button" class="mobile" id="showRecapMobBtn">Previously</button>` : ''}
+            ${!r.recapOpen && !isUnfoldActive ? `<button type="button" class="mobile" id="showRecapMobBtn">Previously</button>` : ''}
             ${bottomAction}
           </div>
         </div>
@@ -1083,22 +1347,64 @@ function wireReaderEvents(){
   const r = state.reader;
   if(!r) return;
   $('#readerBackBtn')?.addEventListener('click', goHome);
-  $('#prevPgBtn')?.addEventListener('click', () => { if(r.page > r.chapter.start_page){ r.page--; persistPageProgress(r.chapter.id, r.page); render(); scrollTo(0,0); } });
-  $('#nextPgBtn')?.addEventListener('click', () => { if(r.page < r.chapter.end_page){ r.page++; persistPageProgress(r.chapter.id, r.page); render(); scrollTo(0,0); } });
-  $('#bottomNextBtn')?.addEventListener('click', () => { if(r.page < r.chapter.end_page){ r.page++; persistPageProgress(r.chapter.id, r.page); render(); scrollTo(0,0); } });
+  $('#prevPgBtn')?.addEventListener('click', () => { if(r.page > r.chapter.start_page) changeReaderPage(r.page - 1); });
+  $('#nextPgBtn')?.addEventListener('click', () => { if(r.page < r.chapter.end_page) changeReaderPage(r.page + 1); });
+  $('#bottomNextBtn')?.addEventListener('click', () => { if(r.page < r.chapter.end_page) changeReaderPage(r.page + 1); });
   $('#hideRecapBtn')?.addEventListener('click', () => { stopRecapAudio(); r.recapOpen = false; render(); });
   $('#listenRecapBtn')?.addEventListener('click', toggleRecapAudio);
-  $('#langSel')?.addEventListener('change', (e) => {
-    state.readLang = e.target.value;
-    if(state.readLang === 'en-IN'){ render(); }
-    else { fetchTranslation(state.readLang); }
+  $('#listenUnfoldBtn')?.addEventListener('click', toggleUnfoldAudio);
+  $('#listenUnfoldMobBtn')?.addEventListener('click', toggleUnfoldAudio);
+  const doCloseUnfold = () => { closeUnfoldedMargin(); render(); };
+  $('#closeUnfoldBtn')?.addEventListener('click', doCloseUnfold);
+  $('#closeUnfoldMobBtn')?.addEventListener('click', doCloseUnfold);
+
+  document.querySelectorAll('.para-hit').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.blockIdx);
+      if(r.selectedBlockIdx === idx){ doCloseUnfold(); return; }
+      const blk = (r.pageBlocks[r.page]?.blocks || []).find(b => b.idx === idx);
+      if(blk) unfoldParagraph(idx, blk.text);
+    });
   });
-  const openRecap = () => { r.recapOpen = true; render(); fetchRecap(); };
+
+  document.querySelectorAll('.prose-para').forEach(el => {
+    const activate = () => {
+      const idx = Number(el.dataset.cleanBidx);
+      if(r.selectedBlockIdx === idx){ doCloseUnfold(); return; }
+      const srcPara = el.dataset.srcPara || el.textContent || '';
+      unfoldParagraph(idx, srcPara);
+    };
+    el.addEventListener('click', activate);
+    el.addEventListener('keydown', (ev) => {
+      if(ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); activate(); }
+    });
+  });
+
+  $('#langSel')?.addEventListener('change', (e) => {
+    stopRecapAudio();
+    state.readLang = e.target.value;
+    if(r.selectedBlockIdx !== null && r.selectedParagraphText){
+      unfoldParagraph(r.selectedBlockIdx, r.selectedParagraphText);
+      if(r.clean && state.readLang !== 'en-IN') fetchPageTranslation(r.page, state.readLang);
+      return;
+    }
+    if(r.clean && state.readLang !== 'en-IN'){
+      fetchPageTranslation(r.page, state.readLang);
+    } else {
+      render();
+    }
+  });
+
+  const openRecap = () => { closeUnfoldedMargin(); r.recapOpen = true; render(); fetchRecap(); };
   $('#showRecapBtn')?.addEventListener('click', openRecap);
   $('#showRecapMobBtn')?.addEventListener('click', openRecap);
   $('#toggleCleanBtn')?.addEventListener('click', () => {
-    if(state.readLang !== 'en-IN'){ state.readLang = 'en-IN'; r.clean = false; render(); return; }
-    r.clean = !r.clean; render(); if(r.clean) fetchReflow();
+    r.clean = !r.clean;
+    render();
+    if(r.clean){
+      fetchReflow();
+      if(state.readLang !== 'en-IN') fetchPageTranslation(r.page, state.readLang);
+    }
   });
   const goRecall = () => { stopRecapAudio(); state.challenge = null; state.inputMode = 'text'; state.view = 'recall_input'; render(); scrollTo(0,0); };
   $('#openRecallBtn')?.addEventListener('click', goRecall);
@@ -1470,10 +1776,12 @@ function wireEvidenceJump(){
     }
     const p = Number(btn.dataset.jumpPg);
     if(state.reader){
+      closeUnfoldedMargin();
       state.reader.page = Math.max(state.reader.chapter.start_page, Math.min(state.reader.chapter.end_page, p));
       state.reader.clean = false;
       state.readLang = 'en-IN';
       returnToReader();
+      fetchPageBlocks(state.reader.page);
     }
   });
 }
@@ -1519,13 +1827,16 @@ document.addEventListener('keydown', (e) => {
   }
   if(e.key === 'Escape'){
     if(state.view === 'recall' || state.view === 'recall_input') returnToReader();
-    else if(state.view === 'reader'){ goHome(); }
+    else if(state.view === 'reader'){
+      if(state.reader?.selectedBlockIdx !== null){ closeUnfoldedMargin(); render(); }
+      else { goHome(); }
+    }
     return;
   }
   if(state.view === 'reader' && state.reader){
     const r = state.reader;
-    if(e.key === 'ArrowRight' && r.page < r.chapter.end_page){ r.page++; render(); scrollTo(0, 0); }
-    else if(e.key === 'ArrowLeft' && r.page > r.chapter.start_page){ r.page--; render(); scrollTo(0, 0); }
+    if(e.key === 'ArrowRight' && r.page < r.chapter.end_page){ changeReaderPage(r.page + 1); }
+    else if(e.key === 'ArrowLeft' && r.page > r.chapter.start_page){ changeReaderPage(r.page - 1); }
   }
 });
 

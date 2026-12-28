@@ -75,6 +75,136 @@ BRIDGE_KIND_CRITERIA: dict[str, str] = {
 
 SHELF_ECHO_WORTH_CITING_THRESHOLD = 0.62
 
+CRUX_CRITERIA: list[str] = [
+    "Simple transition, plain narrative, or straightforward scene description",
+    "Clear exposition with everyday vocabulary or a single familiar idea",
+    "Moderate conceptual claim or multi-step explanation",
+    "Dense technical mechanism, formal notation, foreign-language idiom cluster, or critical condition/negation",
+    "High-friction comprehension crux combining formal math/equations, nested causality, or strict counterintuitive constraint",
+]
+
+_CANONICAL_TECH_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(r"\bKL-divergence\b", re.I),
+    re.compile(r"\bidempotent(?:ly)?\b|\bidempotency\b", re.I),
+    re.compile(r"\bHTTP\s+\d{3}\b"),
+    re.compile(r"\b(?:RLHF|PPO|GRPO|DPO|SFT|KL)\b"),
+    re.compile(r"\bp99(?:\.9)?\b"),
+    re.compile(r"\bjitter\b", re.I),
+]
+_STOP_PRESERVE = {
+    "the", "and", "for", "only", "not", "never", "unless", "without",
+    "read", "reads", "safe", "with", "from", "that", "this", "into",
+}
+
+
+def _split_translation_chunks(text: str, max_chars: int = 860, max_chunks: int = 10) -> list[str]:
+    """Split multi-paragraph text into <=max_chars chunks without dropping tail sentences of long paragraphs."""
+    segments: list[str] = []
+    for raw_para in [p.strip() for p in re.split(r"\n{2,}", (text or "").strip()) if p.strip()]:
+        para = re.sub(r"[ \t]+", " ", raw_para).strip()
+        if len(para) <= max_chars:
+            segments.append(para)
+            continue
+        sents = [s.strip() for s in re.split(r"(?<=[.!?।])\s+", para) if s.strip()]
+        cur = ""
+        for sent in sents:
+            if len(sent) > max_chars:
+                if cur:
+                    segments.append(cur)
+                    cur = ""
+                words = sent.split()
+                wbuf = ""
+                for w in words:
+                    cand = f"{wbuf} {w}".strip()
+                    if len(cand) <= max_chars:
+                        wbuf = cand
+                    else:
+                        if wbuf:
+                            segments.append(wbuf)
+                        wbuf = w[:max_chars]
+                if wbuf:
+                    segments.append(wbuf)
+            elif len(cur) + len(sent) + 1 <= max_chars:
+                cur = f"{cur} {sent}".strip()
+            else:
+                if cur:
+                    segments.append(cur)
+                cur = sent
+        if cur:
+            segments.append(cur)
+
+    chunks: list[str] = []
+    buf = ""
+    for seg in segments:
+        if not buf:
+            buf = seg
+        elif len(buf) + len(seg) + 2 <= max_chars:
+            buf = f"{buf}\n\n{seg}"
+        else:
+            chunks.append(buf)
+            if len(chunks) >= max_chunks:
+                buf = ""
+                break
+            buf = seg
+    if buf and len(chunks) < max_chunks:
+        chunks.append(buf)
+    return chunks
+
+
+def _protect_technical_terms(text: str, extra_terms: list[str] | None = None) -> tuple[str, list[tuple[str, str]]]:
+    """Mask canonical CS/ML technical identifiers before neural translation so they survive intact in Indic prose."""
+    candidates: list[str] = []
+    for pat in _CANONICAL_TECH_PATTERNS:
+        for m in pat.finditer(text):
+            val = m.group(0).strip()
+            if len(val) >= 2:
+                candidates.append(val)
+    for raw in extra_terms or []:
+        t = " ".join(str(raw or "").split()).strip()
+        # Keep protection surgical: single-token or hyphenated technical identifiers (max 2 words)
+        if (
+            2 <= len(t) <= 26
+            and len(t.split()) <= 2
+            and t.lower() not in _STOP_PRESERVE
+            and all(ord(c) < 128 for c in t)
+            and any(c.isalpha() for c in t)
+            and not t.isupper()  # Uppercase acronyms (KL, PPO, DPO) already survive natively in Sarvam Translate
+        ):
+            candidates.append(t)
+
+    seen_low: set[str] = set()
+    ordered: list[str] = []
+    for c in sorted(candidates, key=len, reverse=True):
+        cl = c.lower()
+        if cl not in seen_low:
+            seen_low.add(cl)
+            ordered.append(c)
+
+    masked = text
+    mapping: list[tuple[str, str]] = []
+    for term in ordered[:4]:
+        idx = len(mapping)
+        tok = f"[[{idx}]]"
+        start_b = r"(?<![A-Za-z0-9_\[])" if term[0].isalnum() else ""
+        end_b = r"(?![A-Za-z0-9_\]])" if term[-1].isalnum() else ""
+        pat = re.compile(f"{start_b}{re.escape(term)}{end_b}")
+        new_masked, count = pat.subn(tok, masked)
+        if count > 0:
+            masked = new_masked
+            mapping.append((tok, term))
+    return masked, mapping
+
+
+def _restore_technical_terms(text: str, mapping: list[tuple[str, str]]) -> str:
+    restored = text
+    for idx, (_, term) in enumerate(mapping):
+        restored = re.sub(
+            rf"\[\[\s*(?:[A-Za-z\u0900-\u0DFF]{{1,3}}\s*)?{idx}\s*\]\]|\[(?:[A-Za-z\u0900-\u0DFF]{{1,3}}\s*)?{idx}\]",
+            lambda _, t=term: t,
+            restored,
+        )
+    return restored
+
 
 class SarvamAPIError(RuntimeError):
     def __init__(self, message: str, status_code: int | None = None):
@@ -526,6 +656,98 @@ class SarvamClient:
             "elapsed_ms": res["elapsed_ms"],
         }
 
+    async def score_page_crux(
+        self,
+        http: httpx.AsyncClient,
+        paragraphs: list[str],
+    ) -> dict[str, Any]:
+        """Batch-score comprehension bottleneck density (0-4) across a page's paragraphs in ONE 0-output-token Prism call.
+
+        Enforces Anti-Slop Rule 5: marks at most ONE crux paragraph per page, and ONLY if its friction >= 2.4.
+        """
+        pool = [p.strip() for p in paragraphs[:18] if p and p.strip()]
+        if not pool:
+            return {"scores": [], "crux_idx": None, "elapsed_ms": 0}
+        state_paras = [{"idx": i, "text": p[:950]} for i, p in enumerate(pool)]
+        questions: dict[str, dict[str, Any]] = {
+            f"p{i}_friction": {
+                "type": "score",
+                "instructions": (
+                    f"Rate comprehension bottleneck density of paragraph idx {i} "
+                    "(formal notation, nested causality, critical negation/condition, or dense idiom)."
+                ),
+                "criteria": CRUX_CRITERIA,
+            }
+            for i in range(len(pool))
+        }
+        res = await self.prism_evaluate(http, {"paragraphs": state_paras}, questions)
+        ans = res.get("answers") or {}
+        scores = [
+            round(float((ans.get(f"p{i}_friction") or {}).get("score", 0.0)), 3)
+            for i in range(len(pool))
+        ]
+        if len(paragraphs) > len(scores):
+            scores.extend([0.0] * (len(paragraphs) - len(scores)))
+        best_idx = max(range(len(scores)), key=lambda i: scores[i])
+        crux_idx = best_idx if scores[best_idx] >= 2.4 else None
+        return {
+            "scores": scores,
+            "crux_idx": crux_idx,
+            "elapsed_ms": res["elapsed_ms"],
+        }
+
+    async def unfold_paragraph(
+        self,
+        http: httpx.AsyncClient,
+        *,
+        book_title: str,
+        chapter_title: str,
+        paragraph_text: str,
+        preceding_text: str = "",
+    ) -> dict[str, Any]:
+        """Unpack ONE touched paragraph into a spoiler-free 2-sentence plain-English margin note via Sarvam 105B."""
+        ctx_block = (
+            f"EARLIER ON THIS PAGE (CONTEXT ONLY — DO NOT SUMMARIZE THIS):\n{preceding_text[:1600]}\n\n"
+            if preceding_text.strip()
+            else ""
+        )
+        res = await self.chat_json(
+            http,
+            (
+                "You write a crisp, quiet two-sentence book-margin note unpacking ONE exact paragraph a reader touched. "
+                "Return strict JSON: {\"gloss\": str, \"anchor_terms\": [str], \"preserve_terms\": [str], \"english_rendering\": str}. "
+                "Rules for `gloss`: "
+                "1) Write 2 natural, lucid plain-English sentences (24 to 54 words total) unpacking the intuition, mechanism, or tension of TARGET PARAGRAPH directly — zero meta-phrases like 'In this paragraph' or 'The author explains'. "
+                "2) Explicitly preserve canonical technical terms, formulas, status codes, and acronyms (such as KL-divergence, idempotent, HTTP 429, PPO, GRPO, DPO, Goodhart's Law) verbatim. "
+                "3) Preserve every critical condition, safety boundary, or negation (ONLY, not, never, unless, without) verbatim — if TARGET PARAGRAPH uses the word ONLY, not, never, or unless, repeat that exact word in `gloss` rather than paraphrasing it, and never soften a strict constraint into a general rule. "
+                "4) Stay strictly inside TARGET PARAGRAPH; never speculate about or spoil later sections. "
+                "`anchor_terms`: 2 to 4 exact technical terms or key original-language vocabulary words from TARGET PARAGRAPH. "
+                "`preserve_terms`: subset of `anchor_terms` (0 to 4 items) that are canonical technical/mathematical identifiers, acronyms, or named laws which must stay in English script during Indian-language translation (return [] for non-technical narrative or foreign-language story words). "
+                "`english_rendering`: ONLY when TARGET PARAGRAPH is written in a non-English language (e.g., German), provide a faithful English translation of TARGET PARAGRAPH; when TARGET PARAGRAPH is already in English, return \"\"."
+            ),
+            f"BOOK: {book_title} — {chapter_title}\n\n{ctx_block}TARGET PARAGRAPH:\n{paragraph_text[:1800]}",
+            max_tokens=1100,
+        )
+        gloss = " ".join(str(res.get("gloss") or "").split()).strip()
+        anchors = [
+            " ".join(str(t).split()).strip()
+            for t in (res.get("anchor_terms") or [])
+            if 2 <= len(" ".join(str(t).split()).strip()) <= 44
+        ][:5]
+        preserve = [
+            " ".join(str(t).split()).strip()
+            for t in (res.get("preserve_terms") or [])
+            if 2 <= len(" ".join(str(t).split()).strip()) <= 40
+        ][:5]
+        eng_render = " ".join(str(res.get("english_rendering") or "").split()).strip()
+        return {
+            "gloss": gloss,
+            "anchor_terms": anchors,
+            "preserve_terms": preserve,
+            "english_rendering": eng_render,
+            "elapsed_ms": int(res.get("_elapsed_ms") or 0),
+        }
+
     async def parse_pdf_slice(
         self,
         http: httpx.AsyncClient,
@@ -734,8 +956,11 @@ class SarvamClient:
         text: str,
         target_language_code: str,
         source_language_code: str = "en-IN",
+        *,
+        max_chunks: int = 10,
+        preserve_terms: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Translate chapter passages into any of 10 Indian languages (or English) via Sarvam Translate / Mayura."""
+        """Translate chapter/page passages into any of 10 Indian languages (or English) via Sarvam Translate / Mayura."""
         target = target_language_code if target_language_code in LANGUAGE_BY_CODE else "hi-IN"
         source = source_language_code if source_language_code in LANGUAGE_BY_CODE else "en-IN"
         clean = " ".join((text or "").split()).strip()
@@ -744,27 +969,15 @@ class SarvamClient:
         if target == source:
             return {"translated_text": text, "model": "passthrough", "elapsed_ms": 0}
 
-        # Split cleanly into <= 880-char paragraph/sentence chunks so long chapters translate reliably
-        chunks: list[str] = []
-        buf = ""
-        for para in [p.strip() for p in re.split(r"\n{2,}", text.strip()) if p.strip()]:
-            if len(buf) + len(para) + 2 <= 880:
-                buf = f"{buf}\n\n{para}".strip()
-            else:
-                if buf:
-                    chunks.append(buf)
-                buf = para[:880]
-            if len(chunks) >= 3:
-                break
-        if buf and len(chunks) < 3:
-            chunks.append(buf)
+        chunks = _split_translation_chunks(text, max_chars=860, max_chunks=max_chunks)
 
         t0 = time.perf_counter()
         out_parts: list[str] = []
         used_model = "sarvam-translate:v1"
         for chunk in chunks:
+            masked_chunk, term_map = _protect_technical_terms(chunk, preserve_terms)
             payload = {
-                "input": chunk,
+                "input": masked_chunk,
                 "source_language_code": source,
                 "target_language_code": target,
                 "model": "sarvam-translate:v1",
@@ -777,7 +990,28 @@ class SarvamClient:
             if r.status_code >= 400:
                 raise SarvamAPIError(f"Translate failed ({r.status_code}): {r.text[:240]}", r.status_code)
             body = r.json()
-            out_parts.append((body.get("translated_text") or "").strip())
+            tr_chunk = (body.get("translated_text") or "").strip()
+            if term_map:
+                tr_chunk = _restore_technical_terms(tr_chunk, term_map)
+            # Guard: if bracket tokens caused translator to echo pure ASCII for an Indic target, retry clean via Mayura
+            if target != "en-IN" and tr_chunk and not any(ord(ch) > 255 for ch in tr_chunk):
+                r_fb = await http.post(
+                    f"{self._base}/translate",
+                    headers=self._headers,
+                    json={
+                        "input": chunk,
+                        "source_language_code": source,
+                        "target_language_code": target,
+                        "model": "mayura:v1",
+                        "mode": "code-mixed",
+                    },
+                )
+                if r_fb.status_code < 400:
+                    fb_txt = (r_fb.json().get("translated_text") or "").strip()
+                    if any(ord(ch) > 255 for ch in fb_txt):
+                        tr_chunk = fb_txt
+                        used_model = "mayura:v1"
+            out_parts.append(tr_chunk)
 
         return {
             "translated_text": "\n\n".join(p for p in out_parts if p),

@@ -167,6 +167,135 @@ def compute_next_interval_days(depth_score: float, has_misconception: bool, prev
     return max(7, int(round(max(3, prev_days) * 2.7)))
 
 
+def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[str]]:
+    """Extract normalized spatial body paragraph blocks (<2ms via PyMuPDF) + clean page paragraphs.
+
+    Coalesces multi-line paragraphs cleanly and strips running headers (top 10%) and page numbers (bottom 10%).
+    """
+    pw = float(pg.rect.width or 1.0)
+    ph = float(pg.rect.height or 1.0)
+    raw: list[dict[str, Any]] = []
+    for b in pg.get_text("blocks"):
+        if len(b) < 7:
+            continue
+        x0, y0, x1, y1, txt, _, btype = b[:7]
+        if btype != 0:
+            continue
+        lines = [" ".join(ln.split()) for ln in str(txt).splitlines() if ln.strip()]
+        clean = " ".join(lines).strip()
+        if not clean:
+            continue
+        ypct = float(y0) / ph * 100.0
+        y1pct = float(y1) / ph * 100.0
+        alpha = sum(1 for c in clean if c.isalpha())
+        # Filter all-caps running headers in top 10% of page
+        if ypct < 10.0 and alpha >= 3 and clean.upper() == clean:
+            continue
+        # Filter standalone page numbers / tiny running footers in bottom 10% of page
+        if (ypct >= 90.0 or y1pct >= 92.0) and (
+            len(clean) < 35 or re.fullmatch(r"(?:page\s*)?[\divxlcdm.\-–—]+", clean, re.I)
+        ):
+            continue
+        n_lines = max(1, len(lines))
+        raw.append(
+            {
+                "x0": float(x0),
+                "y0": float(y0),
+                "x1": float(x1),
+                "y1": float(y1),
+                "text": clean,
+                "line_h": max(1.0, (float(y1) - float(y0)) / n_lines),
+                "n_lines": n_lines,
+            }
+        )
+
+    raw.sort(key=lambda r: (round(r["y0"] / 4.0), r["x0"]))
+
+    merged: list[dict[str, Any]] = []
+    for item in raw:
+        if not merged:
+            merged.append(dict(item))
+            continue
+        prev = merged[-1]
+        v_gap = item["y0"] - prev["y1"]
+        min_lh = max(1.0, min(prev["line_h"], item["line_h"]))
+        max_lh = max(prev["line_h"], item["line_h"])
+        horiz_overlap = min(prev["x1"], item["x1"]) - max(prev["x0"], item["x0"])
+        indented_new = (item["x0"] - prev["x0"]) > 0.025 * pw
+        same_font_scale = max_lh <= 1.35 * min_lh
+        if (
+            horiz_overlap > 0
+            and abs(item["x0"] - prev["x0"]) <= 0.08 * pw
+            and not indented_new
+            and same_font_scale
+            and -0.35 * min_lh <= v_gap <= 0.72 * min_lh
+        ):
+            if prev["text"].endswith("-") and not prev["text"].endswith(" -") and item["text"][:1].islower():
+                prev["text"] = prev["text"][:-1] + item["text"]
+            else:
+                prev["text"] = f"{prev['text']} {item['text']}"
+            prev["x0"] = min(prev["x0"], item["x0"])
+            prev["y0"] = min(prev["y0"], item["y0"])
+            prev["x1"] = max(prev["x1"], item["x1"])
+            prev["y1"] = max(prev["y1"], item["y1"])
+            prev["n_lines"] += item["n_lines"]
+        else:
+            merged.append(dict(item))
+
+    body_blocks: list[dict[str, Any]] = []
+    clean_paragraphs: list[str] = []
+    for m in merged:
+        txt = m["text"].strip()
+        ypct = m["y0"] / ph * 100.0
+        alpha = sum(1 for c in txt if c.isalpha())
+        if ypct < 10.0 and alpha >= 3 and txt.upper() == txt:
+            continue
+        if ypct >= 90.0 and (len(txt) < 35 or re.fullmatch(r"(?:page\s*)?[\divxlcdm.\-–—]+", txt, re.I)):
+            continue
+        if len(txt) >= 4 and not re.fullmatch(r"[\d\s]+", txt):
+            clean_paragraphs.append(txt)
+        if len(txt) < 35:
+            continue
+        # Exclude short standalone section/chapter headings without sentence punctuation from clickable body blocks
+        if len(txt) < 80 and not re.search(r"[.!?][”’\"'\)\]]*\s*$", txt):
+            continue
+        body_blocks.append(
+            {
+                "idx": len(body_blocks),
+                "text": txt,
+                "x": round(max(0.0, min(100.0, m["x0"] / pw * 100.0)), 2),
+                "y": round(max(0.0, min(100.0, m["y0"] / ph * 100.0)), 2),
+                "w": round(max(1.0, min(100.0, (m["x1"] - m["x0"]) / pw * 100.0)), 2),
+                "h": round(max(0.8, min(100.0, (m["y1"] - m["y0"]) / ph * 100.0)), 2),
+            }
+        )
+    return body_blocks, clean_paragraphs
+
+
+def _extract_page_from_reflow_md(md: str, page: int) -> str:
+    """Extract clean paragraphs for a specific 1-based page from cached `### Page N` reflow markdown."""
+    if not md:
+        return ""
+    chunks = re.split(r"(?m)^###\s+Page\s+(\d+)\s*$", md)
+    if len(chunks) < 3:
+        return ""
+    for i in range(1, len(chunks) - 1, 2):
+        if int(chunks[i]) == page:
+            raw_body = chunks[i + 1].strip()
+            paras = [p.strip() for p in re.split(r"\n{2,}", raw_body) if p.strip()]
+            cleaned: list[str] = []
+            for p_idx, p in enumerate(paras):
+                one_line = " ".join(p.split())
+                alpha = sum(1 for c in one_line if c.isalpha())
+                if p_idx == 0 and len(one_line) <= 96 and alpha >= 3 and one_line.upper() == one_line:
+                    continue
+                if p_idx == len(paras) - 1 and re.fullmatch(r"(?:page\s*)?[\divxlcdm]+", one_line, re.I):
+                    continue
+                cleaned.append(one_line)
+            return "\n\n".join(cleaned)
+    return ""
+
+
 class LibraryStore:
     """SQLite-backed local PDF library with real cover/page rendering and Obsidian/Neovim Markdown memory."""
 
@@ -177,6 +306,7 @@ class LibraryStore:
         self.covers_dir.mkdir(parents=True, exist_ok=True)
         self.memory_dir = (memory_dir or Path(os.environ.get("FOLIO_MEMORY_DIR", Path.home() / "ReadingMemory"))).expanduser().resolve()
         self.db_path = self.data_dir / "library.db"
+        self._crux_cache: dict[tuple[str, int], tuple[list[float], int | None]] = {}
         self._init_db()
 
     def _conn(self) -> sqlite3.Connection:
@@ -1420,23 +1550,274 @@ class LibraryStore:
             con.execute("UPDATE chapters SET reflow_md = ? WHERE id = ?", (md, chapter_id))
         return {"markdown": md, "source": src_label, "elapsed_s": elapsed_s}
 
+    async def get_page_clean_text(
+        self,
+        chapter_id: str,
+        page: int,
+        sarvam: sv.SarvamClient | None = None,
+    ) -> str:
+        """Extract clean multi-paragraph text for ONE specific page (digital PyMuPDF or cached/lazy Document AI)."""
+        ch = self.get_chapter(chapter_id)
+        if not ch:
+            raise ValueError("Chapter not found.")
+        book_pages = int(ch["book_pages"])
+        if page < 1 or page > book_pages:
+            raise ValueError(f"Page {page} is out of range (1..{book_pages}).")
+
+        cached_page = _extract_page_from_reflow_md(ch.get("reflow_md") or "", page)
+        with fitz.open(ch["book_path"]) as doc:
+            _, clean_paras = _extract_page_elements(doc[page - 1])
+            if sum(len(p) for p in clean_paras) >= 35:
+                return "\n\n".join(clean_paras)
+            if cached_page:
+                return cached_page
+            if sarvam:
+                # Lazy single-page Document AI OCR if outside cached reflow
+                if ch["start_page"] <= page <= min(ch["end_page"], ch["start_page"] + 15):
+                    ref = await self.get_chapter_reflow(chapter_id, sarvam=sarvam)
+                    from_ref = _extract_page_from_reflow_md(ref["markdown"], page)
+                    if from_ref:
+                        return from_ref
+                out = fitz.open()
+                out.insert_pdf(doc, from_page=page - 1, to_page=page - 1)
+                sliced = out.tobytes(deflate=True)
+                out.close()
+                async with httpx.AsyncClient(timeout=90.0) as http:
+                    parsed = await sarvam.parse_pdf_slice(http, sliced, f"page_{chapter_id}_{page}.pdf")
+                return (parsed.get("markdown") or "").strip()
+
+        return cached_page or "_Scanned page — configure SARVAM_API_KEY to reflow via Document AI._"
+
+    async def get_page_blocks(
+        self,
+        chapter_id: str,
+        page: int,
+        sarvam: sv.SarvamClient | None = None,
+    ) -> dict[str, Any]:
+        """Extract normalized `%` spatial paragraph blocks for a page + <=1 zero-token Sarvam Prism crux signal."""
+        t0 = time.perf_counter()
+        ch = self.get_chapter(chapter_id)
+        if not ch:
+            raise ValueError("Chapter not found.")
+        book_pages = int(ch["book_pages"])
+        if page < 1 or page > book_pages:
+            raise ValueError(f"Page {page} is out of range (1..{book_pages}).")
+
+        with fitz.open(ch["book_path"]) as doc:
+            raw_blocks, _ = _extract_page_elements(doc[page - 1])
+
+        # Anti-Slop Rule 9: Scanned 0-text PDFs return empty spatial blocks cleanly — never fabricate highlight boxes
+        if not raw_blocks:
+            return {
+                "chapter_id": chapter_id,
+                "book_id": ch["book_id"],
+                "page": page,
+                "needs_ocr": bool(ch.get("needs_ocr")),
+                "blocks": [],
+                "crux_idx": None,
+                "mode": "scanned_empty",
+                "elapsed_ms": int((time.perf_counter() - t0) * 1000),
+            }
+
+        cache_key = (chapter_id, page)
+        if cache_key in self._crux_cache:
+            scores, crux_idx = self._crux_cache[cache_key]
+            mode = "cached"
+            elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        elif sarvam and len(raw_blocks) >= 2:
+            async with httpx.AsyncClient(timeout=30.0) as http:
+                res = await sarvam.score_page_crux(http, [b["text"] for b in raw_blocks])
+            scores = res["scores"]
+            crux_idx = res["crux_idx"]
+            self._crux_cache[cache_key] = (scores, crux_idx)
+            mode = "live"
+            elapsed_ms = res["elapsed_ms"]
+        else:
+            scores = [0.0] * len(raw_blocks)
+            crux_idx = None
+            mode = "single_block" if sarvam else "offline"
+            elapsed_ms = int((time.perf_counter() - t0) * 1000)
+
+        # Deterministic Anti-Slop Rule 5 guard: at most ONE crux per page, strictly requiring friction >= 2.4
+        valid_scores = [float(scores[i]) if i < len(scores) else 0.0 for i in range(len(raw_blocks))]
+        best_i = max(range(len(valid_scores)), key=lambda i: valid_scores[i])
+        enforced_crux = best_i if (crux_idx is not None and valid_scores[best_i] >= 2.4) else None
+
+        blocks_out = [
+            {
+                **b,
+                "is_crux": (i == enforced_crux),
+                "friction": round(valid_scores[i], 3),
+            }
+            for i, b in enumerate(raw_blocks)
+        ]
+        return {
+            "chapter_id": chapter_id,
+            "book_id": ch["book_id"],
+            "page": page,
+            "needs_ocr": bool(ch.get("needs_ocr")),
+            "blocks": blocks_out,
+            "crux_idx": enforced_crux,
+            "mode": mode,
+            "elapsed_ms": elapsed_ms,
+        }
+
+    async def unfold_chapter_paragraph(
+        self,
+        chapter_id: str,
+        *,
+        page: int,
+        block_idx: int,
+        paragraph_text: str,
+        language_code: str = "en-IN",
+        sarvam: sv.SarvamClient | None = None,
+    ) -> dict[str, Any]:
+        """Spoiler-free bilingual & intuitive unfolding of ONE reader-selected paragraph."""
+        t0 = time.perf_counter()
+        ch = self.get_chapter(chapter_id)
+        if not ch:
+            raise ValueError("Chapter not found.")
+        if language_code not in sv.LANGUAGE_BY_CODE:
+            raise ValueError(f"Unsupported language code: {language_code}")
+        book_pages = int(ch["book_pages"])
+        if page < 1 or page > book_pages:
+            raise ValueError(f"Page {page} is out of range (1..{book_pages}).")
+
+        para_clean = " ".join((paragraph_text or "").split()).strip()
+        if len(para_clean) < 8:
+            raise ValueError("Select a readable paragraph to unfold.")
+
+        # Strictly Spoiler-Free: gather ONLY earlier blocks on this exact page, NEVER later blocks or future pages!
+        preceding_parts: list[str] = []
+        with fitz.open(ch["book_path"]) as doc:
+            page_blocks, _ = _extract_page_elements(doc[page - 1])
+        if page_blocks:
+            if 0 <= block_idx < len(page_blocks):
+                preceding_parts = [b["text"] for b in page_blocks[:block_idx]]
+            else:
+                probe_prefix = para_clean[:42].lower()
+                for i, b in enumerate(page_blocks):
+                    if probe_prefix and probe_prefix in b["text"].lower():
+                        preceding_parts = [x["text"] for x in page_blocks[:i]]
+                        break
+        elif ch.get("reflow_md"):
+            ref_page = _extract_page_from_reflow_md(ch["reflow_md"], page)
+            ref_paras = [p.strip() for p in re.split(r"\n{2,}", ref_page) if p.strip()]
+            if 0 <= block_idx < len(ref_paras):
+                preceding_parts = ref_paras[:block_idx]
+        preceding_text = "\n\n".join(preceding_parts)
+
+        lang_meta = sv.LANGUAGE_BY_CODE[language_code]
+        if not sarvam:
+            stop = {"CHAPTER", "SECTION", "PAGE", "PART", "FROM", "WITH", "THAT", "THIS", "THEIR", "CRUCIALLY"}
+            anchors = [
+                t
+                for t in dict.fromkeys(
+                    re.findall(r"\b[A-Z]{2,7}(?:-[a-zA-Z]+)?\b|\bidempotent\b|\b[A-Z][a-z]{4,}(?:-[A-Z][a-z]+)?\b", para_clean)
+                )
+                if t.upper() not in stop
+            ][:4]
+            gloss = f"Key claim on page {page}: {para_clean[:220]}"
+            tr_para = (
+                ""
+                if language_code == "en-IN"
+                else f"[{lang_meta['name']} ({lang_meta['native']}) requires SARVAM_API_KEY] {para_clean[:240]}"
+            )
+            spoken = f"{tr_para} {gloss}".strip()[:460]
+            return {
+                "page": page,
+                "block_idx": block_idx,
+                "original_excerpt": para_clean,
+                "gloss": gloss,
+                "translated_paragraph": tr_para,
+                "anchor_terms": anchors,
+                "spoken_text": spoken,
+                "language_code": language_code,
+                "language_name": lang_meta["name"],
+                "language_native": lang_meta["native"],
+                "model": "offline",
+                "elapsed_ms": int((time.perf_counter() - t0) * 1000),
+            }
+
+        async with httpx.AsyncClient(timeout=60.0) as http:
+            unfold_res = await sarvam.unfold_paragraph(
+                http,
+                book_title=ch["book_title"],
+                chapter_title=ch["title"],
+                paragraph_text=para_clean,
+                preceding_text=preceding_text,
+            )
+            gloss_en = unfold_res["gloss"] or para_clean
+            anchors = unfold_res["anchor_terms"]
+            preserve = unfold_res["preserve_terms"]
+            eng_render = unfold_res["english_rendering"]
+
+            if language_code == "en-IN":
+                translated_paragraph = eng_render
+                final_gloss = gloss_en
+                used_model = "sarvam-105b"
+            else:
+                para_en_source = eng_render or para_clean
+                tr_para, tr_gloss = await asyncio.gather(
+                    sarvam.translate_text(
+                        http,
+                        para_en_source,
+                        language_code,
+                        "en-IN",
+                        max_chunks=4,
+                        preserve_terms=preserve,
+                    ),
+                    sarvam.translate_text(
+                        http,
+                        gloss_en,
+                        language_code,
+                        "en-IN",
+                        max_chunks=3,
+                        preserve_terms=preserve,
+                    ),
+                )
+                translated_paragraph = tr_para["translated_text"]
+                final_gloss = tr_gloss["translated_text"]
+                used_model = f"sarvam-105b+{tr_para['model']}"
+
+        spoken_text = " ".join(part for part in (translated_paragraph, final_gloss) if part).strip()[:470]
+        return {
+            "page": page,
+            "block_idx": block_idx,
+            "original_excerpt": para_clean,
+            "gloss": final_gloss,
+            "translated_paragraph": translated_paragraph,
+            "anchor_terms": anchors,
+            "spoken_text": spoken_text,
+            "language_code": language_code,
+            "language_name": lang_meta["name"],
+            "language_native": lang_meta["native"],
+            "model": used_model,
+            "elapsed_ms": int((time.perf_counter() - t0) * 1000),
+        }
+
     async def translate_chapter(
         self,
         chapter_id: str,
         target_language: str,
         source_language: str = "en-IN",
         sarvam: sv.SarvamClient | None = None,
+        page: int | None = None,
     ) -> dict[str, Any]:
-        """Translate chapter text into any of 10 Indian languages (or English) via Sarvam Translate / Mayura."""
+        """Translate a specific page (or legacy chapter preview when page is omitted) into any of 10 Indian languages."""
         if target_language not in sv.LANGUAGE_BY_CODE:
             raise ValueError(f"Unsupported language code: {target_language}")
-        ref = await self.get_chapter_reflow(chapter_id, sarvam=sarvam)
-        md = ref["markdown"]
-        plain = re.sub(r"(?m)^###\s+Page\s+\d+\s*$", "", md).strip()
+        if page is not None:
+            plain = (await self.get_page_clean_text(chapter_id, page, sarvam=sarvam)).strip()
+        else:
+            ref = await self.get_chapter_reflow(chapter_id, sarvam=sarvam)
+            md = ref["markdown"]
+            plain = re.sub(r"(?m)^###\s+Page\s+\d+\s*$", "", md).strip()
         lang_meta = sv.LANGUAGE_BY_CODE[target_language]
         if target_language == source_language or not plain:
             return {
                 "chapter_id": chapter_id,
+                "page": page,
                 "target_language": target_language,
                 "language_name": lang_meta["name"],
                 "language_native": lang_meta["native"],
@@ -1445,19 +1826,30 @@ class LibraryStore:
                 "elapsed_ms": 0,
             }
         if not sarvam:
+            preview = plain if page is not None else plain[:1400]
             return {
                 "chapter_id": chapter_id,
+                "page": page,
                 "target_language": target_language,
                 "language_name": lang_meta["name"],
                 "language_native": lang_meta["native"],
-                "translated_text": f"[{lang_meta['name']} ({lang_meta['native']}) translation requires SARVAM_API_KEY]\n\n{plain[:1400]}",
+                "translated_text": f"[{lang_meta['name']} ({lang_meta['native']}) translation requires SARVAM_API_KEY]\n\n{preview}",
                 "model": "offline",
                 "elapsed_ms": 0,
             }
+        source_slice = plain if page is not None else plain[:2400]
+        max_chunks = 10 if page is not None else 3
         async with httpx.AsyncClient(timeout=60.0) as http:
-            res = await sarvam.translate_text(http, plain[:2400], target_language, source_language)
+            res = await sarvam.translate_text(
+                http,
+                source_slice,
+                target_language,
+                source_language,
+                max_chunks=max_chunks,
+            )
         return {
             "chapter_id": chapter_id,
+            "page": page,
             "target_language": target_language,
             "language_name": lang_meta["name"],
             "language_native": lang_meta["native"],

@@ -143,6 +143,14 @@ class ProgressRequest(BaseModel):
 class TranslateRequest(BaseModel):
     target_language: str = "hi-IN"
     source_language: str = "en-IN"
+    page: int | None = None
+
+
+class UnfoldRequest(BaseModel):
+    page: int
+    block_idx: int
+    paragraph_text: str
+    language_code: str = "en-IN"
 
 
 class SpeakRequest(BaseModel):
@@ -333,6 +341,41 @@ async def chapter_reflow(chapter_id: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@app.get("/api/chapters/{chapter_id}/blocks")
+async def chapter_blocks(
+    chapter_id: str,
+    request: Request,
+    page: int = Query(..., ge=1),
+) -> dict[str, Any]:
+    _check_rate_limit(request)
+    try:
+        return await get_store().get_page_blocks(chapter_id, page, sarvam=get_sarvam())
+    except ValueError as exc:
+        status = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    except sv.SarvamAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/chapters/{chapter_id}/unfold")
+async def chapter_unfold(chapter_id: str, req: UnfoldRequest, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
+    try:
+        return await get_store().unfold_chapter_paragraph(
+            chapter_id,
+            page=req.page,
+            block_idx=req.block_idx,
+            paragraph_text=req.paragraph_text,
+            language_code=req.language_code,
+            sarvam=get_sarvam(),
+        )
+    except ValueError as exc:
+        status = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    except sv.SarvamAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @app.post("/api/chapters/{chapter_id}/translate")
 async def chapter_translate(chapter_id: str, req: TranslateRequest, request: Request) -> dict[str, Any]:
     _check_rate_limit(request)
@@ -342,9 +385,11 @@ async def chapter_translate(chapter_id: str, req: TranslateRequest, request: Req
             req.target_language,
             source_language=req.source_language,
             sarvam=get_sarvam(),
+            page=req.page,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        status = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
     except sv.SarvamAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
