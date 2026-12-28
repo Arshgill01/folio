@@ -362,3 +362,205 @@ def test_transfer_excludes_leaked_terms_even_if_retry_omits_them(second, success
         with pytest.raises(app_mod.sv.SarvamAPIError):
             asyncio.run(task)
     assert len(prompts) == 2 and "proxy" in prompts[1]
+
+
+def test_db_migration_adds_echo_json_to_legacy_recalls_table(tmp_path: Path):
+    """Existing SQLite DBs without echo_json must auto-migrate cleanly without losing rows."""
+    import sqlite3
+
+    data_dir = tmp_path / "legacy_data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    db_path = data_dir / "library.db"
+    with sqlite3.connect(str(db_path)) as con:
+        con.execute(
+            """
+            CREATE TABLE recalls (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                book_id TEXT NOT NULL,
+                chapter_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                transcript TEXT NOT NULL,
+                input_mode TEXT NOT NULL,
+                depth_score REAL NOT NULL,
+                has_misconception INTEGER NOT NULL,
+                nailed_json TEXT NOT NULL,
+                missed_json TEXT NOT NULL,
+                takeaway TEXT DEFAULT '',
+                next_review_at TEXT NOT NULL,
+                md_path TEXT DEFAULT ''
+            )
+            """
+        )
+        con.execute(
+            """
+            INSERT INTO recalls (
+                book_id, chapter_id, created_at, transcript, input_mode,
+                depth_score, has_misconception, nailed_json, missed_json, takeaway, next_review_at, md_path
+            ) VALUES ('b1', 'b1_c01', '2026-01-01T00:00:00Z', 'Legacy note', 'text', 3.0, 0, '[]', '[]', 'T', '2026-01-05T00:00:00Z', '')
+            """
+        )
+
+    store = lib_mod.LibraryStore(data_dir=data_dir, memory_dir=tmp_path / "mem")
+    with store._conn() as con:
+        cols = {row["name"] for row in con.execute("PRAGMA table_info(recalls)").fetchall()}
+        assert "echo_json" in cols
+        row = con.execute("SELECT transcript, echo_json FROM recalls WHERE book_id = 'b1'").fetchone()
+        assert row["transcript"] == "Legacy note"
+        assert row["echo_json"] == ""
+
+
+def test_shelf_echo_grounding_persistence_and_bidirectional_wikilinks(isolated_client: TestClient):
+    """Full demo shelf recall produces verified Book-B highlight rects, persists echo, and writes bidirectional wikilinks."""
+    lib = isolated_client.get("/api/library").json()
+    rlhf = next(b for b in lib["books"] if "Reinforcement Learning" in b["title"])
+    sys_book = next(b for b in lib["books"] if "Predictable Systems" in b["title"])
+    rlhf_ch2 = isolated_client.get(f"/api/books/{rlhf['id']}").json()["chapters"][1]
+    sys_ch2 = isolated_client.get(f"/api/books/{sys_book['id']}").json()["chapters"][1]
+
+    # First create Book B's markdown note so we can verify bidirectional backlink creation + idempotency
+    r_sys = isolated_client.post(
+        "/api/recall",
+        json={
+            "chapter_id": sys_ch2["id"],
+            "transcript": "Little's Law shows unbounded queues inflate wait time unless explicit backpressure bounds queue depth.",
+            "input_mode": "text",
+        },
+    )
+    assert r_sys.status_code == 200
+    book_b_md = Path(r_sys.json()["md_path"])
+    assert book_b_md.is_file()
+
+    # Now recall RLHF Ch 2 -> should echo Designing Predictable Systems with verified Book-B rects
+    r_rlhf = isolated_client.post(
+        "/api/recall",
+        json={
+            "chapter_id": rlhf_ch2["id"],
+            "transcript": "Goodhart's law means optimizing an imperfect proxy reward causes reward hacking unless constrained by KL divergence.",
+            "input_mode": "text",
+        },
+    )
+    assert r_rlhf.status_code == 200
+    body = r_rlhf.json()
+    echo = body["echo"]
+    assert echo is not None
+    assert echo["book_id"] == sys_book["id"]
+    assert echo["book_id"] != rlhf["id"]
+    assert echo["worth_citing"] >= 0.62
+    assert echo["quote"] and len(echo["rects"]) >= 1
+    assert echo["cover_url"] == f"/api/books/{sys_book['id']}/cover"
+
+    # Persisted & deserialized cleanly in get_library_state()["recalls"]
+    saved = body["library"]["recalls"][0]
+    assert isinstance(saved["echo"], dict)
+    assert saved["echo"]["book_id"] == sys_book["id"]
+    assert len(saved["echo"]["rects"]) >= 1
+
+    # Book A markdown contains [[book-b-slug#chapter]] wikilink
+    book_a_md = Path(body["md_path"]).read_text(encoding="utf-8")
+    expected_fwd = f"[[{lib_mod._slugify(sys_book['title'])}#{echo['chapter_title']}]]"
+    assert f"- **Across your shelf:** {expected_fwd}" in book_a_md
+
+    # Book B markdown received exactly one clean backlink
+    expected_back = f"[[{lib_mod._slugify(rlhf['title'])}#{rlhf_ch2['title']}]]"
+    book_b_text = book_b_md.read_text(encoding="utf-8")
+    assert f"- Linked from {expected_back}" in book_b_text
+
+    # Re-running the same recall must NOT duplicate the backlink in Book B
+    r_again = isolated_client.post(
+        "/api/recall",
+        json={
+            "chapter_id": rlhf_ch2["id"],
+            "transcript": "Goodhart's law means optimizing an imperfect proxy reward causes reward hacking unless constrained by KL divergence.",
+            "input_mode": "text",
+        },
+    )
+    assert r_again.status_code == 200
+    assert book_b_md.read_text(encoding="utf-8").count(expected_back) == 1
+
+
+def test_silence_gate_suppresses_unrelated_books_and_unverified_quotes(tmp_path: Path):
+    """Negative silence control (RLHF + German story) AND live Prism/Rule-9 gates suppress slop cleanly."""
+    import asyncio
+    import shutil
+    import sarvam as sv
+
+    demo = make_demo_library.ensure_demo_library()
+    two_books = tmp_path / "two_books"
+    two_books.mkdir()
+    shutil.copy2(demo / "book.pdf", two_books / "book.pdf")
+    shutil.copy2(demo / "german_short_stories_a2.pdf", two_books / "german_short_stories_a2.pdf")
+
+    store = lib_mod.LibraryStore(data_dir=tmp_path / "data", memory_dir=tmp_path / "mem")
+    asyncio.run(store.scan_folders([two_books], sarvam=None, min_pages=4, clear_existing=True))
+    lib = store.get_library_state()
+    assert len(lib["books"]) == 2
+    rlhf = next(b for b in lib["books"] if "Reinforcement Learning" in b["title"])
+    ch2 = store.get_book(rlhf["id"])["chapters"][1]
+
+    # 1. Offline negative control: RLHF recall on shelf with only German story -> strict silence
+    res_silent = asyncio.run(
+        store.evaluate_recall(
+            ch2["id"],
+            "Goodhart's law means optimizing an imperfect proxy reward causes reward hacking unless constrained by KL divergence.",
+            sarvam=None,
+        )
+    )
+    assert res_silent["echo"] is None
+    assert "Across your shelf" not in Path(res_silent["md_path"]).read_text(encoding="utf-8")
+
+    # 2. Live Prism silence gate: worth_citing < 0.62 must return None with telemetry
+    client = sv.SarvamClient("dummy-test-key")
+    other = store._get_other_book_chapters(rlhf["id"])
+    assert len(other) >= 1
+
+    async def fake_prism_low(http, state, questions):
+        return {
+            "answers": {
+                "bridge_chapter": {"choice": other[0]["id"], "probabilities": {other[0]["id"]: 0.8}},
+                "bridge_kind": {"choice": "isomorphic_law"},
+                "worth_citing": {"noul": 0.41},
+            },
+            "elapsed_ms": 12,
+        }
+
+    client.prism_evaluate = fake_prism_low  # type: ignore[method-assign]
+    hit_low = asyncio.run(client.find_shelf_echo(None, rlhf["title"], ch2["title"], "KL penalty", other))  # type: ignore[arg-type]
+    assert hit_low is None
+    assert client.last_echo_telemetry is not None
+    assert client.last_echo_telemetry["suppressed"] is True
+    assert client.last_echo_telemetry["worth_citing"] == 0.41
+
+    # 3. Rule 9 grounding gate: if 105B hallucinates a non-existent quote on Book B, echo is dropped cleanly
+    class HallucinatingSarvam(sv.SarvamClient):
+        async def grade_recall(self, http, chapter_excerpt, reader_recall):
+            return {"depth_score": 3.2, "has_misconception": False, "misconception_prob": 0.05, "elapsed_ms": 10}
+
+        async def recall_delta(self, http, book_title, chapter_title, tagged_pages, reader_recall):
+            return {
+                "headline": "You remembered the KL penalty.",
+                "nailed": ["KL penalty"],
+                "missed": [],
+                "one_line_takeaway": "KL constrains reward hacking.",
+                "_elapsed_ms": 20,
+            }
+
+        async def find_shelf_echo(self, http, current_book_title, current_chapter_title, reader_recall, other_chapters):
+            self.last_echo_telemetry = {"suppressed": False, "worth_citing": 0.91, "bridge_kind": "isomorphic_law", "bridge_chapter": other_chapters[0]["id"], "elapsed_ms": 11}
+            return {"chapter_id": other_chapters[0]["id"], "chosen_prob": 0.9, "bridge_kind": "isomorphic_law", "worth_citing": 0.91, "elapsed_ms": 11}
+
+        async def craft_shelf_echo(self, http, *args, **kwargs):
+            return {
+                "bridge_sentence": "A fabricated link.",
+                "quote": "This sentence does not exist anywhere in the German short story PDF.",
+                "page": 3,
+                "_elapsed_ms": 15,
+            }
+
+    res_halluc = asyncio.run(
+        store.evaluate_recall(
+            ch2["id"],
+            "Goodhart's law means optimizing an imperfect proxy reward causes reward hacking unless constrained by KL divergence.",
+            sarvam=HallucinatingSarvam("dummy-test-key"),
+        )
+    )
+    assert res_halluc["echo"] is None

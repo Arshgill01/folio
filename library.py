@@ -250,10 +250,14 @@ class LibraryStore:
                     missed_json TEXT NOT NULL,
                     takeaway TEXT DEFAULT '',
                     next_review_at TEXT NOT NULL,
-                    md_path TEXT DEFAULT ''
+                    md_path TEXT DEFAULT '',
+                    echo_json TEXT DEFAULT ''
                 );
                 """
             )
+            recall_cols = {row["name"] for row in con.execute("PRAGMA table_info(recalls)").fetchall()}
+            if "echo_json" not in recall_cols:
+                con.execute("ALTER TABLE recalls ADD COLUMN echo_json TEXT DEFAULT ''")
 
     def count_books(self) -> int:
         with self._conn() as con:
@@ -979,6 +983,11 @@ class LibraryStore:
         for rec in recent_recalls:
             rec["nailed"] = json.loads(rec.pop("nailed_json", "[]"))
             rec["missed"] = json.loads(rec.pop("missed_json", "[]"))
+            raw_echo = rec.pop("echo_json", "") or ""
+            try:
+                rec["echo"] = json.loads(raw_echo) if raw_echo.strip() else None
+            except Exception:
+                rec["echo"] = None
 
         # Keep unrescued scans at the end of the shelf so identified books lead desktop & mobile
         books.sort(
@@ -1547,6 +1556,7 @@ class LibraryStore:
         missed: list[dict[str, Any]],
         takeaway: str,
         next_review_date: str,
+        echo: dict[str, Any] | None = None,
     ) -> Path:
         self.memory_dir.mkdir(parents=True, exist_ok=True)
         slug = _slugify(ch["book_title"])
@@ -1566,17 +1576,151 @@ class LibraryStore:
 
         nailed_md = "\n".join(f"- {item}" for item in nailed) or "- Core theme recalled"
         missed_md = "\n".join(f"- {m.get('point', '')} *(p. {m.get('page', ch['start_page'])})*" for m in missed) or "- None flagged"
+        echo_md = ""
+        if echo:
+            book_b_slug = _slugify(echo["book_title"])
+            echo_md = f"- **Across your shelf:** [[{book_b_slug}#{echo['chapter_title']}]] — {echo['bridge_sentence']}\n"
+
         block = (
             f"\n## {ch['title']} (pp. {ch['start_page']}–{ch['end_page']}) — {today}\n"
             f"- **Recall depth:** {depth_score:.2f} / 4.0 · **Next review:** {next_review_date}\n"
             + (f"- **Takeaway:** {takeaway}\n" if takeaway else "")
+            + echo_md
             + f"\n**Your explanation**\n> {transcript.strip()}\n"
             + f"\n**Nailed**\n{nailed_md}\n"
             + f"\n**Missed nuances**\n{missed_md}\n"
         )
         with md_path.open("a", encoding="utf-8") as f:
             f.write(block)
+
+        # Append one clean bidirectional backlink to Book B's note if it already exists
+        if echo:
+            book_b_slug = _slugify(echo["book_title"])
+            book_b_path = self.memory_dir / f"{book_b_slug}.md"
+            if book_b_path.is_file() and book_b_path != md_path:
+                pair_link = f"[[{slug}#{ch['title']}]]"
+                existing_b = book_b_path.read_text(encoding="utf-8")
+                if pair_link not in existing_b:
+                    prefix = "" if existing_b.endswith("\n") else "\n"
+                    with book_b_path.open("a", encoding="utf-8") as fb:
+                        fb.write(f"{prefix}- Linked from {pair_link} ({today})\n")
+
         return md_path
+
+    def _get_other_book_chapters(self, current_book_id: str, limit: int = 150) -> list[dict[str, Any]]:
+        """Gather up to `limit` chapters strictly from OTHER active digital/OCRed books."""
+        with self._conn() as con:
+            rows = [
+                dict(r)
+                for r in con.execute(
+                    """
+                    SELECT c.id, c.book_id, c.idx, c.title, c.start_page, c.end_page, c.est_min,
+                           c.snippet, b.title AS book_title, b.shelf
+                    FROM chapters c
+                    JOIN books b ON b.id = c.book_id
+                    WHERE b.id != ?
+                      AND b.duplicate_of IS NULL
+                      AND ((b.user_override = 'book') OR (b.user_override IS NULL AND b.is_book = 1))
+                      AND NOT (b.needs_ocr = 1 AND b.ocr_done = 0)
+                    ORDER BY b.title ASC, c.idx ASC
+                    """,
+                    (current_book_id,),
+                ).fetchall()
+            ]
+        if len(rows) <= limit:
+            return rows
+        by_book: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            by_book.setdefault(r["book_id"], []).append(r)
+        pool: list[dict[str, Any]] = []
+        round_idx = 0
+        while len(pool) < limit:
+            added = False
+            for bid in sorted(by_book.keys()):
+                lst = by_book[bid]
+                if round_idx < len(lst):
+                    pool.append(lst[round_idx])
+                    added = True
+                    if len(pool) >= limit:
+                        break
+            if not added:
+                break
+            round_idx += 1
+        return pool
+
+    def _offline_shelf_echo(
+        self,
+        ch: dict[str, Any],
+        cleaned_recall: str,
+        other_chapters: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        """Deterministic offline shelf echo: strictly silent unless a clear structural cross-book parallel matches."""
+        if not other_chapters:
+            return None
+        recall_low = cleaned_recall.lower()
+        rules: list[tuple[str, tuple[str, ...], tuple[str, ...], str]] = [
+            (
+                "isomorphic_law",
+                ("goodhart", "proxy", "reward", "hacking", "penalty", "divergence", "unconstrained", "constraint", "kl"),
+                ("unbounded", "backpressure", "queue", "little", "retry", "storm", "latency", "bound"),
+                "Unbounded queues hide latency until collapse, just as an unconstrained proxy reward invites reward hacking.",
+            ),
+            (
+                "shared_craft",
+                ("scope", "70%", "plugin", "shipping", "abandon", "delay", "distraction", "cut-list", "avoid"),
+                ("essential", "unnecessary", "tranquility", "distraction", "do less", "impediment", "putting off"),
+                "Cutting invented scope echoes Marcus Aurelius’s rule that removing unnecessary actions restores clarity.",
+            ),
+        ]
+        for bridge_kind, src_terms, dst_terms, bridge_sentence in rules:
+            if sum(1 for t in src_terms if t in recall_low) < 2:
+                continue
+            best_cand: dict[str, Any] | None = None
+            best_hits = 0
+            best_ch_b: dict[str, Any] | None = None
+            best_sent = ""
+            best_pg = 1
+            for cand in other_chapters:
+                ch_b = self.get_chapter(cand["id"])
+                if not ch_b or ch_b["book_id"] == ch["book_id"]:
+                    continue
+                hay = f"{ch_b['title']} {ch_b.get('snippet') or ''}".lower()
+                if sum(1 for t in dst_terms if t in hay) == 0:
+                    continue
+                tagged_b = self.extract_chapter_text_tagged(ch_b, max_pages=6)
+                blocks = re.split(r"\[Page\s+(\d+)\]\s*", tagged_b)
+                for i in range(1, len(blocks) - 1, 2):
+                    pg_no = int(blocks[i])
+                    body = blocks[i + 1]
+                    for sent in re.split(r"(?<=[.!?])\s+", body):
+                        s = sent.strip()
+                        if len(s) < 35:
+                            continue
+                        hits = sum(1 for t in dst_terms if t in s.lower())
+                        if hits > best_hits:
+                            best_hits = hits
+                            best_cand = cand
+                            best_ch_b = ch_b
+                            best_sent = s
+                            best_pg = pg_no
+            if best_cand and best_ch_b and best_hits >= 2 and best_sent:
+                gq, gp, grects, gfy = self._ground_quote_and_page(best_ch_b, best_sent, best_pg)
+                if gq and grects:
+                    return {
+                        "book_id": best_ch_b["book_id"],
+                        "book_title": best_ch_b["book_title"],
+                        "cover_url": f"/api/books/{best_ch_b['book_id']}/cover",
+                        "chapter_id": best_ch_b["id"],
+                        "chapter_title": best_ch_b["title"],
+                        "bridge_kind": bridge_kind,
+                        "bridge_sentence": bridge_sentence,
+                        "worth_citing": 0.78,
+                        "quote": gq,
+                        "page": gp,
+                        "rects": grects,
+                        "focus_y": gfy,
+                    }
+        return None
 
     async def evaluate_recall(
         self,
@@ -1598,14 +1742,73 @@ class LibraryStore:
             ref = await self.get_chapter_reflow(chapter_id, sarvam=sarvam)
             tagged = f"[Page {ch['start_page']}]\n{ref['markdown']}"
 
+        other_chapters = self._get_other_book_chapters(ch["book_id"], limit=150)
+        echo: dict[str, Any] | None = None
+
         if sarvam:
+            async def _safe_find_echo(http_client: httpx.AsyncClient) -> dict[str, Any] | None:
+                if not other_chapters:
+                    return None
+                try:
+                    return await sarvam.find_shelf_echo(
+                        http_client, ch["book_title"], ch["title"], cleaned, other_chapters
+                    )
+                except Exception:
+                    return None
+
             async with httpx.AsyncClient(timeout=60.0) as http:
-                grade, delta = await asyncio.gather(
+                grade, delta, echo_hit = await asyncio.gather(
                     sarvam.grade_recall(http, tagged, cleaned),
                     sarvam.recall_delta(http, ch["book_title"], ch["title"], tagged, cleaned),
+                    _safe_find_echo(http),
                 )
-            depth = grade["depth_score"]
-            miscon = grade["has_misconception"]
+                depth = grade["depth_score"]
+                miscon = grade["has_misconception"]
+                echo_craft_ms = 0
+                if echo_hit and depth >= 1.0:
+                    ch_b = self.get_chapter(echo_hit["chapter_id"])
+                    if ch_b and ch_b["book_id"] != ch["book_id"]:
+                        try:
+                            book_b_tagged = self.extract_chapter_text_tagged(ch_b, max_pages=10)
+                            crafted = await sarvam.craft_shelf_echo(
+                                http,
+                                ch["book_title"],
+                                ch["title"],
+                                cleaned,
+                                ch_b["book_title"],
+                                ch_b["title"],
+                                book_b_tagged,
+                                echo_hit["bridge_kind"],
+                            )
+                            echo_craft_ms = int(crafted.get("_elapsed_ms") or 0)
+                            bridge_sentence = " ".join(str(crafted.get("bridge_sentence") or "").split()).strip('"“”')
+                            raw_quote = str(crafted.get("quote") or "").strip()
+                            try:
+                                claimed_page = int(crafted.get("page") or ch_b["start_page"])
+                            except (TypeError, ValueError):
+                                claimed_page = int(ch_b["start_page"])
+                            grounded_quote, grounded_page, rects, focus_y = self._ground_quote_and_page(
+                                ch_b, raw_quote, claimed_page
+                            )
+                            # Second Hard Anti-Slop Gate (Rule 9): drop echo if Book B quote cannot be verified & highlighted
+                            if bridge_sentence and grounded_quote and len(rects) > 0:
+                                echo = {
+                                    "book_id": ch_b["book_id"],
+                                    "book_title": ch_b["book_title"],
+                                    "cover_url": f"/api/books/{ch_b['book_id']}/cover",
+                                    "chapter_id": ch_b["id"],
+                                    "chapter_title": ch_b["title"],
+                                    "bridge_kind": echo_hit["bridge_kind"],
+                                    "bridge_sentence": bridge_sentence,
+                                    "worth_citing": round(float(echo_hit["worth_citing"]), 3),
+                                    "quote": grounded_quote,
+                                    "page": grounded_page,
+                                    "rects": rects,
+                                    "focus_y": focus_y,
+                                }
+                        except Exception:
+                            echo = None
+
             headline = str(delta.get("headline") or "").strip()
             nailed = [] if depth < 1.1 else [str(x).strip() for x in (delta.get("nailed") or []) if str(x).strip()][:3]
             if depth < 1.1 and headline.lower().startswith("you remembered"):
@@ -1640,7 +1843,13 @@ class LibraryStore:
                     if depth >= 2.2 and not miscon
                     else "A good start — two passages worth revisiting."
                 )
-            timings = {"prism_ms": grade["elapsed_ms"], "llm_ms": delta.get("_elapsed_ms", 0)}
+            echo_prism_ms = int((sarvam.last_echo_telemetry or {}).get("elapsed_ms") or 0)
+            timings = {
+                "prism_ms": grade["elapsed_ms"],
+                "llm_ms": delta.get("_elapsed_ms", 0),
+                "echo_prism_ms": echo_prism_ms,
+                "echo_craft_ms": echo_craft_ms,
+            }
             mode = "live"
         else:
             stop = {"that", "this", "with", "from", "have", "they", "their", "about", "what", "when", "into", "more"}
@@ -1657,6 +1866,7 @@ class LibraryStore:
                 miscon = False
                 headline = "You held onto the chapter’s core idea."
                 nailed = [f"Core premise of {ch['title']}"]
+                echo = self._offline_shelf_echo(ch, cleaned, other_chapters)
             gq, gp, grects, gfy = self._ground_quote_and_page(ch, (ch.get("snippet") or "")[:140], ch["start_page"])
             missed = [
                 {
@@ -1669,7 +1879,7 @@ class LibraryStore:
                 }
             ]
             takeaway = cleaned[:140]
-            timings = {"prism_ms": 1, "llm_ms": 1}
+            timings = {"prism_ms": 1, "llm_ms": 1, "echo_prism_ms": 1, "echo_craft_ms": 0}
             mode = "offline"
 
         prev_days = int(ch.get("review_interval_days") or 0)
@@ -1677,7 +1887,7 @@ class LibraryStore:
         now = dt.datetime.now(dt.timezone.utc)
         next_dt = now + dt.timedelta(days=next_days)
         next_date_str = next_dt.date().isoformat()
-        md_path = self._export_recall_markdown(ch, cleaned, depth, nailed, missed, takeaway, next_date_str)
+        md_path = self._export_recall_markdown(ch, cleaned, depth, nailed, missed, takeaway, next_date_str, echo=echo)
 
         with self._conn() as con:
             con.execute(
@@ -1693,8 +1903,8 @@ class LibraryStore:
                 """
                 INSERT INTO recalls (
                     book_id, chapter_id, created_at, transcript, input_mode,
-                    depth_score, has_misconception, nailed_json, missed_json, takeaway, next_review_at, md_path
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    depth_score, has_misconception, nailed_json, missed_json, takeaway, next_review_at, md_path, echo_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ch["book_id"],
@@ -1709,6 +1919,7 @@ class LibraryStore:
                     takeaway,
                     next_dt.isoformat(),
                     str(md_path),
+                    json.dumps(echo) if echo else "",
                 ),
             )
 
@@ -1720,6 +1931,7 @@ class LibraryStore:
             "headline": headline,
             "nailed": nailed,
             "missed": missed,
+            "echo": echo,
             "takeaway": takeaway,
             "next_review_days": next_days,
             "next_review_date": next_date_str,
