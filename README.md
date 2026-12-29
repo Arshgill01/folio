@@ -31,6 +31,8 @@ No sign-in, upload or microphone needed. The demo opens on *The Last Ferry*, an 
 
 **A reader that keeps the original page.** Diagrams, equations and tables remain in the PDF. Tap one paragraph for an explanation or translation, or switch to clean text. A bookmark takes you back to the passage without moving the reading position. Finishing a chapter never requires a quiz.
 
+![Tap a paragraph for Hindi beside the original PDF](docs/reader.png)
+
 **A memory you can check.** Speak or type a closed-book note. Folio limits the comparison to your selected pages, checks quotations against the source and highlights only verified text. For an image-only page it can verify against OCR and omit the highlight. For longer readings it samples pages across the range. A related passage from another book appears only when the connection and source quotation pass separate checks.
 
 ![A reading note beside the passage it refers to](docs/recall.png)
