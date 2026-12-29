@@ -128,3 +128,6 @@
 #finishDate:not(:empty){margin-top:14px;font:18px/1.3 var(--serif);text-wrap:pretty}
 #calendarForm .repeat-plan{flex-basis:100%;font-size:15px}
 #dailyRead{accent-color:var(--green)}
+
+.missed q{font:italic 21px/1.45 var(--serif);color:var(--ink)}
+.note .actions:has(#readNext){flex-wrap:wrap}

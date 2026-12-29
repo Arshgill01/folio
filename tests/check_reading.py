@@ -103,7 +103,10 @@ def verify(url, width, height):
                 page.click("#checkRecallBtn")
             result = response.value.json()
             assert result["start_page"] == result["end_page"] == 4
-            page.click("#doneLibBtn")
+            assert page.inner_text(".missed q") == result["missed"][0]["quote"]
+            page.click("#readNext")
+            page.wait_for_selector(".reader-caption:has-text('Chapter 2')")
+            page.click("#readerBackBtn")
             page.wait_for_selector(".progress-label")
         assert not errors, errors
         browser.close()

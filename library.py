@@ -2334,6 +2334,14 @@ class LibraryStore:
             + f"\n**Nailed**\n{nailed_md}\n"
             + f"\n**Missed nuances**\n{missed_md}\n"
         )
+        if ch["shelf"] == "fiction_narrative":
+            lines = "".join(f"\n> {m['quote']} (p. {m['page']})\n" for m in missed if m.get("quote"))
+            block = (
+                f"\n## {ch['title']} (pp. {ch['start_page']}–{ch['end_page']}) — {today}\n"
+                f"\n**What stayed with you**\n> {transcript.strip()}\n"
+                + ("\n**Lines to revisit**\n" + lines if lines else "")
+                + echo_md
+            )
         with md_path.open("a", encoding="utf-8") as f:
             f.write(block)
 

@@ -1682,7 +1682,7 @@ function buildEvidenceHtml(){
       </div>`;
   }
   const missed = res.missed || [];
-  const item = missed[state.gapIdx] || { page: r.chapter.start_page, rects: [], focus_y: 12, quote: '' };
+  const item = missed[state.gapIdx] || { page: res.start_page || r.firstPage, rects: [], focus_y: 12, quote: '' };
   const rects = item.rects || [];
   const fy = Number(item.focus_y ?? 14);
   const offsetPct = Math.max(0, Math.min(42, fy - 24));
@@ -1693,7 +1693,7 @@ function buildEvidenceHtml(){
       <span>Page ${item.page} · Original passage</span>
       <button type="button" class="link" id="openSourcePgBtn" data-jump-pg="${item.page}">Open page ${icon('out')}</button>
     </div>
-    ${item.quote ? `<p class="transcript mobile"><mark>${esc(item.quote)}</mark></p>` : ''}
+    ${item.quote && r.book.shelf !== 'fiction_narrative' ? `<p class="transcript mobile"><mark>${esc(item.quote)}</mark></p>` : ''}
     <div class="crop">
       <div class="page" style="transform:translateY(-${offsetPct}%)">
         <img class="clip-img" src="${imgSrc}" alt="Original PDF page ${item.page}">
@@ -1710,7 +1710,10 @@ function renderRecallReviewView(){
   if(state.evidenceSource === 'echo' && !echo) state.evidenceSource = 'missed';
   const headline = res.headline || 'Your reading note';
   const transfer = 'passed' in res;
-  const headingSub = missed.length === 1 ? 'One detail to revisit' : missed.length > 1 ? 'Two details to revisit' : 'Nothing major missed';
+  const story = r.book.shelf === 'fiction_narrative';
+  const nextId = state.lib.books.find(b => b.id === r.book.id)?.next_chapter_id;
+  const canAdvance = nextId && nextId !== ch.id && ch.completed_at;
+  const headingSub = story ? (missed.length === 1 ? 'A line to revisit' : 'Lines to revisit') : missed.length === 1 ? 'One detail to revisit' : missed.length > 1 ? 'Two details to revisit' : 'Nothing major missed';
 
   return `
     <header class="tool">
@@ -1744,9 +1747,9 @@ function renderRecallReviewView(){
           <h2>${headingSub}</h2>
           ${missed.map((m, i) => `
             <button type="button" class="missed" data-gap="${i}" aria-pressed="${state.evidenceSource === 'missed' && i === state.gapIdx}">
-              <strong>${esc(m.lead ? m.lead.charAt(0).toUpperCase() + m.lead.slice(1) : 'Detail worth revisiting')}</strong>
+              ${story && m.quote ? `<q>${esc(m.quote)}</q>` : `<strong>${esc(m.lead ? m.lead.charAt(0).toUpperCase() + m.lead.slice(1) : 'Detail worth revisiting')}</strong>`}
               <small>p. ${m.page}${icon('arrow')}</small>
-              <span>${esc(m.point || '')}</span>
+              ${story && m.quote ? '' : `<span>${esc(m.point || '')}</span>`}
             </button>
           `).join('')}` : ''}
         ${missed.length && r.book.shelf !== 'fiction_narrative' && state.lib.live_api_configured ? `<button type="button" class="link" id="challengeBtn">Test with a new situation ${icon('arrow')}</button>` : ''}
@@ -1767,8 +1770,11 @@ function renderRecallReviewView(){
           </div>` : ''}
         <div class="review-meta">Saved for review · ${res.next_review_at ? new Date(res.next_review_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : res.next_review_days === 1 ? 'Next review tomorrow' : `Next review in ${res.next_review_days} days`}</div>
         <div class="actions">
-          <button type="button" class="link" id="tryAgainBtn">Try again</button>
-          <button type="button" class="primary" id="doneLibBtn">Back to library ${icon('arrow')}</button>
+          ${canAdvance ? `
+            <button type="button" class="link" id="doneLibBtn">Back to library</button>
+            <button type="button" class="primary" id="readNext" data-chapter="${esc(nextId)}">Next chapter ${icon('arrow')}</button>` : `
+            <button type="button" class="link" id="tryAgainBtn">Try again</button>
+            <button type="button" class="primary" id="doneLibBtn">Back to library ${icon('arrow')}</button>`}
         </div>`}
       </section>
       <section aria-live="polite" class="evidence" id="evidencePane">
@@ -1780,6 +1786,7 @@ function renderRecallReviewView(){
 function wireRecallReviewEvents(){
   $('#revBackBtn')?.addEventListener('click', goHome);
   $('#doneLibBtn')?.addEventListener('click', goHome);
+  $('#readNext')?.addEventListener('click', e => openChapter(state.reader.book.id, e.currentTarget.dataset.chapter));
   $('#challengeBtn')?.addEventListener('click', startChallenge);
   $('#continueBtn')?.addEventListener('click', returnToReader);
   $('#tryAgainBtn')?.addEventListener('click', () => {
@@ -1855,7 +1862,9 @@ function downloadMarkdownNote(){
     ...('passed' in res ? [res.passed ? '### Verified Transfer' : '### The Second Thought', '', `> ${res.prior_transcript}`, '', res.verdict_note, ''] : []),
     `> ${state.draft}`,
     '',
-    ...(res.missed || []).flatMap(m => [`## ${m.lead || 'Detail'} (p. ${m.page})`, '', m.point || '', m.quote ? `> “${m.quote}”` : '', '']),
+    ...(res.missed || []).flatMap(m => r.book.shelf === 'fiction_narrative' && m.quote
+      ? [`## A line to revisit (p. ${m.page})`, '', `> ${m.quote}`, '']
+      : [`## ${m.lead || 'Detail'} (p. ${m.page})`, '', m.point || '', m.quote ? `> “${m.quote}”` : '', '']),
     ...echoLines,
   ].join('\n');
   const a = document.createElement('a');
