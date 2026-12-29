@@ -209,7 +209,7 @@ def verify_bulbul_and_features(base_url: str) -> None:
         page.wait_for_selector(".listen-pdf-layer .listen-pdf-band")
         page.wait_for_timeout(180)
         assert page.get_attribute("#listenBook", "aria-pressed") == "true"
-        assert 1 <= len(speak_calls) <= 2, f"Expected bounded 1-sentence lookahead, got {len(speak_calls)} calls"
+        assert 1 <= len(speak_calls) <= 3, f"Expected at most two clips ahead, got {len(speak_calls)} calls"
         meta_lower = page.inner_text("#listenMeta").lower()
         assert "1 /" in meta_lower and "bulbul" in meta_lower, meta_lower
 

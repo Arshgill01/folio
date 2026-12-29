@@ -794,8 +794,10 @@
   }
 
   function abortUnusedPrefetches(keepCacheKey = null) {
+    // Moving on to a sentence keeps the clips already loading after it.
+    const keep = keepCacheKey ? session.sentences.slice(session.idx, session.idx + 3).map(n => `${session.lang}::${n.speakText}`) : [];
     for (const [key, entry] of inflightFetches.entries()) {
-      if (key !== keepCacheKey) {
+      if (key !== keepCacheKey && !keep.includes(key)) {
         entry.controller.abort();
         inflightFetches.delete(key);
       }
@@ -845,13 +847,17 @@
 
   function prefetchLookahead() {
     if (!session.active || !session.playing || !canUseBulbul()) return;
-    const nextSent = session.sentences[session.idx + 1];
-    if (!nextSent || !nextSent.speakText) return;
-    const cacheKey = `${session.lang}::${nextSent.speakText}`;
-    if (blobCache.has(cacheKey) || inflightFetches.has(cacheKey)) return;
-    // Bounded lookahead of strictly 1 sentence ahead
-    if (inflightFetches.size >= 1) return;
-    fetchBulbulBlob(nextSent.speakText, session.lang);
+    // One sentence ahead, or two when the next is over before another clip could arrive.
+    const next = session.sentences[session.idx + 1];
+    if (!next || !next.speakText) return;
+    const ready = fetchBulbulBlob(next.speakText, session.lang);
+    const after = session.sentences[session.idx + 2];
+    if (isShort(next) && after && after.speakText) fetchBulbulBlob(after.speakText, session.lang);
+    return ready;
+  }
+
+  function isShort(sentence) {
+    return sentence.speakText.length < 60;
   }
 
   function stopCurrentOutput() {
@@ -1068,7 +1074,11 @@
 
     let blob;
     try {
-      blob = await fetchBulbulBlob(sent.speakText, session.lang);
+      const current = fetchBulbulBlob(sent.speakText, session.lang);
+      // Hold a short line briefly, so it does not finish into silence.
+      const next = isShort(sent) ? prefetchLookahead() : null;
+      blob = await current;
+      if (next) await Promise.race([next.catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
     } catch (err) {
       if (token !== session.seq) return;
       if (err?.name === 'AbortError') return;
