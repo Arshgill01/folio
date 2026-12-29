@@ -23,13 +23,13 @@ No sign-in, upload or microphone needed. The sample shelf opens on *The Last Fer
 5. **Come back and answer it.** If you've forgotten, it shows you the line. Remember the bell. You'll need it in chapter three.
 6. **Reach the last page.** The book closes, and you can keep your own edition of it.
 
-Then try **20 min on reward hacking** for something harder, or add your own PDFs and EPUBs.
+Then try **how to deal with annoying people** and see what Marcus Aurelius says, or add your own PDFs and EPUBs.
 
 ## What it does
 
 **Finds the books.** Folio samples the front, middle and end of each file. Local checks look at layout, headings, metadata and repeated text, and Sarvam Prism separates books from papers, slides and paperwork. Exact and re-saved copies are set aside. Every skipped file is listed, and a book it got wrong can go back on the shelf.
 
-**Fits the time you have.** Say "5 min, a story" or "20 min on reward hacking". Full-text search finds phrases deep inside a chapter, Prism chooses among up to 180 candidates, and Folio counts the words on consecutive pages from where you stopped. After a few pages it learns how fast you read each kind of book.
+**Fits the time you have.** Say "5 min, a story" or "how to deal with annoying people". Full-text search finds phrases deep inside a chapter, Prism chooses among up to 180 candidates, and Folio counts the words on consecutive pages from where you stopped. After a few pages it learns how fast you read each kind of book.
 
 **Stays out of the way.** Original pages keep their diagrams and equations. Clean text has type size, spacing and three paper colours. There are highlights, margin notes, contents, search inside the book, a focus mode, and read-aloud that keeps your place. EPUBs open with their covers and chapters.
 

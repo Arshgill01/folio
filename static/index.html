@@ -1091,7 +1091,10 @@ async function fetchPageTranslation(pageNum, langCode){
     r.translations[tKey] = res.translated_text;
     r.translationSources[tKey] = res.sources;
   } catch(err){
-    if(state.reader === r && r.page === pageNum && state.readLang === langCode) state.readLang = 'en-IN';
+    if(state.reader === r && r.page === pageNum && state.readLang === langCode){
+      state.readLang = 'en-IN';
+      if(r.unfolded && !r.unfolded.gloss) closeUnfoldedMargin();
+    }
     toast(err.message);
   } finally {
     if(r.translatingKey === tKey) r.translatingKey = '';
@@ -1519,6 +1522,8 @@ function wireReaderEvents(){
     if(r.clean){
       fetchReflow();
       if(state.readLang !== 'en-IN') fetchPageTranslation(r.page, state.readLang);
+    } else if(r.unfolded && !r.unfolded.gloss){
+      unfoldParagraph(r.selectedBlockIdx, r.selectedParagraphText); // The page shows the original, so bring the translation.
     }
   });
   const goRecall = () => { closeUnfoldedMargin(); stopRecapAudio(); state.challenge = null; state.inputMode = 'text'; state.view = 'recall_input'; render(); scrollTo(0,0); };

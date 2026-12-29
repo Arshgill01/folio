@@ -1062,7 +1062,7 @@ class SarvamClient:
                 f"List the people in the text, named or not, for a translator into {language}, where words agree with gender. At most 10, most mentioned first. "
                 'Return strict JSON: {"people":[{"name":str,"gender":"male"|"female"|"unknown","who":str,"spelling":str}]}. '
                 "Take gender only from evidence in the text, such as pronouns, son, brother or mother. who: at most 8 words. "
-                f"spelling: a proper name written in {language} script, or empty for an unnamed person. "
+                f"spelling: a proper name spelled letter by letter in {language} script from its English sounds, keeping every consonant and never swapped for another word, or empty for an unnamed person. "
                 "If the text has no people, return an empty list."
             ),
             f"TEXT:\n{scene}",
