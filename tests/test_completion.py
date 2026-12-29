@@ -220,6 +220,7 @@ def test_recall_answers_what_was_forgotten_and_notes_show_kept_lines(client):
     book = detail(client, find_book(client.get("/api/library").json(), "Last Ferry"))
     ch = book["chapters"][0]
     res = client.post("/api/recall", json={"chapter_id": ch["id"], "transcript": "The boy wanted to go slowly. I forgot what Leela put in her bag."}).json()
+    assert res["headline"] == "One part slipped away."
     assert res["missed"][0]["asked"] and res["missed"][0]["quote"].startswith("She put the bell")
     client.post(f"/api/chapters/{ch['id']}/bookmark", json={"page": 4, "block_idx": 2})
     client.put(f"/api/books/{book['id']}/tomorrow", json={"chapter_id": ch["id"], "question": "What is in the bag?"})

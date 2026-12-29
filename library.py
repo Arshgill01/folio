@@ -3442,6 +3442,9 @@ class LibraryStore:
             takeaway = cleaned[:140]
             timings = {"prism_ms": 1, "llm_ms": 1, "echo_prism_ms": 1, "echo_craft_ms": 0}
             mode = "offline"
+        # Never credit the reader with the very thing they said they forgot.
+        if any(m.get("asked") for m in missed):
+            headline = "One part slipped away."
 
         prev_days = int(ch.get("review_interval_days") or 0)
         next_days = compute_next_interval_days(depth, miscon, prev_days)
