@@ -213,7 +213,9 @@ async function undoFinish(r){
 async function finale(r, book){
   const ed = await api('/api/books/' + book.id + '/edition');
   if(state.reader !== r || state.view !== 'reader') return;
-  const line = k => `<li><q>${esc(k.text)}</q><small>${k.note ? esc(k.note) + ' · ' : ''}p. ${k.page}</small></li>`;
+  // Dialogue brings its own quotation marks.
+  const bare = t => t.replace(/^['‘"“](.*)['’"”]$/s, '$1');
+  const line = k => `<li><q>${esc(bare(k.text))}</q><small>${k.note ? esc(k.note) + ' · ' : ''}p. ${k.page}</small></li>`;
   const said = k => `<li class="said"><p>${esc(k.text)}</p><small>What stayed with you · ${esc(k.page)}</small></li>`;
   const mark = state.lib.books.find(b => b.id === book.id)?.bookmark;
   const lines = ed.kept.filter(k => k.kind === 'line'), words = ed.kept.filter(k => k.kind === 'said');

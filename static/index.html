@@ -810,7 +810,7 @@ function openFolderDialog(focusFiltered = false){
   const matchedFilteredIds = new Set((state.rec?.filtered_matches || []).map(m => m.id));
   const macDesc = state.macFolders.length
     ? `${state.macFolders.join(' and ')} — read-only`
-    : 'Books ≥ 15 pages, decoys filtered out automatically';
+    : 'Books of 15 pages or more. Other files are filtered out.';
   const filteredHtml = lib?.filtered?.length ? `
     <div class="audit-sec" id="filteredAuditSec">
       <div class="dialog-sub" style="margin-bottom:6px;font-weight:600;color:var(--ink)">Filtered out (${lib.filtered.length})</div>
@@ -846,8 +846,8 @@ function openFolderDialog(focusFiltered = false){
     <input type="file" id="uploadPdfInp" class="upload-input" accept="application/pdf,.pdf,application/epub+zip,.epub" multiple>
     ${localControls}
     <button type="button" class="folder-btn" id="scanDemoBtn">
-      <strong>Curated demo shelf</strong>
-      <span>7 books (incl. 1 zero-text scan), 3 filtered decoys, 1 duplicate</span>
+      <strong>Sample shelf</strong>
+      <span>Seven sample books, with some paperwork to sort out</span>
     </button>
     ${filteredHtml}
     ${dupHtml}
