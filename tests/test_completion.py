@@ -186,14 +186,46 @@ def test_uploaded_decoy_stays_off_shelf_and_duplicate_preserves_history(client):
 def test_resume_recap_never_sends_the_unread_page(client, monkeypatch):
     class Recap:
         async def previously_on(self, http, book, title, prior, notes):
-            assert "fifty-paise" in prior and "steel box" not in prior
+            assert "Long Page One" in prior and "Unread" not in prior
             assert not notes
             return {"beats":[{"body":"Leela sold a single ticket to a young boy."}]}
 
+    story = app.get_store().data_dir / "resume.pdf"
+    with fitz.open() as doc:
+        for text in ("Long Page One begins with a quiet house beside the sea.", "Unread: the house was empty."):
+            doc.new_page().insert_textbox((72, 72, 500, 700), text)
+        doc.save(story)
     ch = client.get("/api/library").json()["featured"]["pick"]
+    with app.get_store()._conn() as con:
+        con.execute("UPDATE books SET path = ? WHERE id = ?", (str(story), ch["book_id"]))
+        con.execute("UPDATE chapters SET start_page = 1, end_page = 2 WHERE id = ?", (ch["id"],))
     monkeypatch.setattr(app, "get_sarvam", lambda: Recap())
-    recap = client.post(f"/api/chapters/{ch['id']}/recap?page=4").json()
+    recap = client.post(f"/api/chapters/{ch['id']}/recap?page=2").json()
     assert recap["mode"] == "live"
+
+
+def test_sample_story_asks_and_recaps_only_from_pages_read(client):
+    book = detail(client, find_book(client.get("/api/library").json(), "Last Ferry"))
+    first, second = book["chapters"][:2]
+    asked = client.post(f"/api/chapters/{first['id']}/tomorrow/suggest", json={"start_page": 3, "end_page": 4}).json()
+    assert asked["mode"] == "written" and asked["source_page"] == 4
+    assert asked["question"] == "What did Leela put in her shopping bag?" and "bell" in asked["quote"]
+    recap = client.post(f"/api/chapters/{second['id']}/recap?page=5").json()
+    said = " ".join(recap["bullets"])
+    assert "Leela" in said and "steel box" in said
+    assert not any(ahead in said for ahead in ("phone", "mother", "hospital", "mango"))
+
+
+def test_recall_answers_what_was_forgotten_and_notes_show_kept_lines(client):
+    book = detail(client, find_book(client.get("/api/library").json(), "Last Ferry"))
+    ch = book["chapters"][0]
+    res = client.post("/api/recall", json={"chapter_id": ch["id"], "transcript": "The boy wanted to go slowly. I forgot what Leela put in her bag."}).json()
+    assert res["missed"][0]["asked"] and res["missed"][0]["quote"].startswith("She put the bell")
+    client.post(f"/api/chapters/{ch['id']}/bookmark", json={"page": 4, "block_idx": 2})
+    client.put(f"/api/books/{book['id']}/tomorrow", json={"chapter_id": ch["id"], "question": "What is in the bag?"})
+    client.patch(f"/api/books/{book['id']}/tomorrow/answer", json={"answer": "I don’t remember"})
+    notes = client.get("/api/notes").json()
+    assert "slowly" in notes["kept"][0]["quote"] and notes["questions"][0]["answer"] == "I don’t remember"
 
 
 def test_peek_does_not_skip_the_next_chapter(client):

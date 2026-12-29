@@ -96,6 +96,7 @@ def verify(url, width, height):
             page.click("#finishedHome")
             page.wait_for_selector("#heroReadBtn:has-text('Continue · p. 4')")
             page.click("#heroReadBtn")
+            page.click("#tomorrowSkip")  # Folio's question comes before the next page.
             page.click("#finishReading")
             page.click("#endRecall")
             page.fill("#recallText", "Babu was delighted when the boy asked him to go slowly.")

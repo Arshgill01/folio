@@ -23,6 +23,7 @@ from PIL import Image
 import sarvam as sv
 import triage as tr
 import chapter_search
+import epub_reader
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".Trash", "Library", ".folio", ".cache"}
 SKIP_TOC_RE = re.compile(
@@ -54,8 +55,102 @@ def _sha256_head(path: Path) -> str:
     return h.hexdigest()[:20]
 
 
+_UPLOAD_HASH_TAIL_RE = re.compile(r"[\s_\-]+[0-9a-f]{16,64}$", re.I)
+
+
 def _clean_filename_title(filename: str) -> str:
     return tr.clean_filename_title(filename)
+
+
+def _clean_filtered_title(filename: str, fallback_title: str = "") -> str:
+    """Clean a reader's original filename for filtered items, stripping any internal upload digest."""
+    raw = (filename or fallback_title or "Document").strip()
+    stem = Path(raw).stem if re.search(r"\.[a-z0-9]{2,5}$", raw, re.I) else raw
+    stem = _UPLOAD_HASH_TAIL_RE.sub("", stem).strip(" -._")
+    cleaned = tr.clean_filename_title(f"{stem}.pdf")
+    cleaned = _UPLOAD_HASH_TAIL_RE.sub("", cleaned).strip(" -._")
+    return cleaned or raw
+
+
+def _describe_filter_reason(row: dict[str, Any]) -> str:
+    """Return a short plain reason explaining why a document was kept off the main book shelf."""
+    if row.get("user_override") == "hide":
+        return "Hidden by you"
+    hay = " ".join(
+        str(row.get(k) or "")
+        for k in ("filename", "title", "front_digest", "toc_json")
+    )
+    if row.get("shelf") == "academic_paper":
+        if re.search(r"\b(?:dissertation|thesis)\b", hay, re.I):
+            return "Thesis or dissertation"
+        return "Research paper"
+    if re.search(
+        r"\b(?:syllabus|curriculum|course\s+structure|credit\s+structure|senior\s+secondary|modulhandbuch|plan\s+de\s+estudios|programme\s+du\s+cours)\b|(?:पाठ्यक्रम)",
+        hay,
+        re.I,
+    ):
+        return "Course syllabus"
+    if re.search(r"\b(?:seating\s+plan|invigilator|admit\s+card|hall\s+ticket)\b", hay, re.I):
+        return "Exam seating plan"
+    if re.search(
+        r"\b(?:question\s+paper|midsem|mid-semester|end-semester|homework|assignment\s+\d*|grading\s+rubric|klausur|examen\s+final)\b",
+        hay,
+        re.I,
+    ):
+        return "Exam or assignment sheet"
+    if re.search(
+        r"\b(?:workshop\s+slides|lecture\s+slides|slide\s+deck|slides?\b|deck\b|presentation|vorlesung|folie\s+\d+)\b|\.(?:key|pptx?)\b",
+        hay,
+        re.I,
+    ):
+        return "Slide deck"
+    if re.search(
+        r"\b(?:request\s+for\s+comments|rfc\s*\d{3,5}|standards\s+track|normative\s+references|w3c\s+recommendation|iso/iec|technical\s+specification)\b",
+        hay,
+        re.I,
+    ):
+        return "Technical specification"
+    if re.search(
+        r"\b(?:data\s*sheet|electrical\s+characteristics|absolute\s+maximum\s+ratings|pinout)\b",
+        hay,
+        re.I,
+    ):
+        return "Hardware datasheet"
+    if re.search(
+        r"\b(?:invoice|receipt|bank\s+statement|account\s+statement|payslip|salary\s+slip|tax\s+return|instructions\s+for\s+forms?|form\s+1040|form\s+16)\b",
+        hay,
+        re.I,
+    ):
+        return "Form or statement"
+    if re.search(
+        r"\b(?:budget\s+speech|budget\s+at\s+a\s+glance|annual\s+report|form\s+10-k|shareholders|stockholders)\b",
+        hay,
+        re.I,
+    ):
+        return "Financial or budget report"
+    if re.search(
+        r"\b(?:executive\s+summary|policy\s+brief|white\s+paper|working\s+group|task\s+force|technical\s+report|national\s+strategy)\b",
+        hay,
+        re.I,
+    ):
+        return "Report or white paper"
+    if re.search(
+        r"\b(?:master\s+services\s+agreement|non-disclosure|lease\s+agreement|terms\s+of\s+service|privacy\s+policy|indemnification|governing\s+law)\b",
+        hay,
+        re.I,
+    ):
+        return "Legal document"
+    if re.search(r"\b(?:curriculum\s+vitae|lebenslauf|resume|cv)\b", hay, re.I):
+        return "Resume or CV"
+    if re.search(r"\b(?:boarding\s+pass|electronic\s+ticket|itinerary|pnr)\b", hay, re.I):
+        return "Ticket or itinerary"
+    if re.search(r"\b(?:laboratory\s+report|pathology|patient\s+name)\b", hay, re.I):
+        return "Medical report"
+    if re.search(r"\b(?:user\s+manual|owner'?s\s+manual|instruction\s+booklet|troubleshooting\s+guide)\b", hay, re.I):
+        return "Product manual"
+    if row.get("needs_ocr"):
+        return "Scanned document"
+    return "Reference document"
 
 
 def _extract_cover_title_from_page(page: fitz.Page) -> str:
@@ -89,8 +184,22 @@ def compute_next_interval_days(depth_score: float, has_misconception: bool, prev
 
 
 _STRIP_GLYPHS_RE = re.compile(r"[\ufffd\ue000-\uf8ff\x00-\x08\x0b\x0c\x0e-\x1f]")
+_LATIN_LIGATURES = str.maketrans({
+    "\ufb00": "ff",
+    "\ufb01": "fi",
+    "\ufb02": "fl",
+    "\ufb03": "ffi",
+    "\ufb04": "ffl",
+    "\ufb05": "st",
+    "\ufb06": "st",
+})
 _FOLIO_NUM_RE = re.compile(r"^(?:page\s*)?[\[\(—–\-]*\s*(?:\d{1,4}|[ivxlcdm]{1,8})\s*[\]\)—–\-.\s]*$", re.I)
-_SENT_END_RE = re.compile(r"[.!?…][”’\"'\)\]]*\s*$")
+_SENT_END_RE = re.compile(r"[.!?…।॥。！？][”’\"'\)\]]*\s*$")
+_SENT_BREAK_RE = re.compile(r"([.!?…।॥。！？]+[”’\"'\)\]]*)(?=\s|$)")
+_CONTINUATION_ABBREV = frozenset({
+    "mr", "mrs", "ms", "dr", "prof", "st", "sr", "jr", "rev", "hon",
+    "gen", "col", "capt", "lt", "sgt", "etc", "vs", "eg", "ie", "no", "fig", "vol", "pp", "p",
+})
 _DROPCAP_RE = re.compile(r"^[‘“\"'(\[]?[A-Z]$")
 _MONO_FONT_RE = re.compile(
     r"(?:mono|cour|tt\d|sftt|cmtt|consol|menlo|fira|code|typewriter|inconsolata|lucida\s*console)",
@@ -99,6 +208,97 @@ _MONO_FONT_RE = re.compile(
 _BULLET_GLYPH_RE = re.compile(r"^[•◦▪▸►]\s*")
 _LIST_ITEM_RE = re.compile(r"^(?:[-–*]\s+\S|\(\d+\)\s+\S|\d+\.\s+[A-Z]|\[\d+\]\s+\S)")
 _URL_TAIL_RE = re.compile(r"(?:https?://|www\.)\S*[/.\-_~=&?]$", re.I)
+
+
+def _normalize_latin_ligatures(text: str, *, keep_trailing_shy: bool = False) -> str:
+    """Replace Latin presentation-form ligatures and soft hyphens without touching Indic scripts."""
+    if not text:
+        return ""
+    s = text.translate(_LATIN_LIGATURES)
+    if "\u00ad" in s:
+        if keep_trailing_shy:
+            ends_shy = s.rstrip().endswith("\u00ad")
+            s = s.replace("\u00ad", "")
+            if ends_shy:
+                s = s.rstrip() + "\u00ad"
+        else:
+            s = s.replace("\u00ad", "")
+    return s
+
+
+def _is_verse_block(
+    lines: list[dict[str, Any]],
+    col_stat: tuple[float, float, float],
+    indent_thresh: float,
+) -> bool:
+    """Return True when a multi-line non-mono block has intentional hard line breaks (verse/centered)."""
+    if len(lines) < 2:
+        return False
+    col_left, col_right, _ = col_stat
+    col_w = max(20.0, col_right - col_left)
+    if col_w < 80.0:
+        return False
+
+    hard_breaks = 0
+    nonfinal_max_x1 = 0.0
+    for i in range(len(lines) - 1):
+        ln = lines[i]
+        nxt = lines[i + 1]
+        lt = ln["text"]
+        nt = nxt["text"]
+        if lt.endswith(("-", "\u00ad")) or _URL_TAIL_RE.search(lt):
+            return False
+        nonfinal_max_x1 = max(nonfinal_max_x1, ln["box_x1"])
+        first_word = nt.split()[0] if nt.split() else nt
+        avg_cw = max(2.0, (nxt["box_x1"] - nxt["flow_x0"]) / max(1, len(nt)))
+        est_fit = ln["box_x1"] + (len(first_word) + 1) * avg_cw
+        if est_fit < col_right - 0.06 * col_w and ln["box_x1"] < col_right - 0.08 * col_w:
+            hard_breaks += 1
+
+    all_indented = min(ln["flow_x0"] for ln in lines) >= col_left + indent_thresh
+    all_centered = all(
+        ln["box_x0"] >= col_left + 0.06 * col_w
+        and ln["box_x1"] <= col_right - 0.06 * col_w
+        and abs((ln["box_x0"] - col_left) - (col_right - ln["box_x1"])) <= 0.10 * col_w
+        for ln in lines
+    )
+    n_pairs = len(lines) - 1
+    if len(lines) == 2:
+        return hard_breaks == 1 and (
+            all_centered or (all_indented and nonfinal_max_x1 <= col_right - 0.15 * col_w)
+        )
+    if hard_breaks == n_pairs:
+        return True
+    if all_indented and hard_breaks >= max(2, int(n_pairs * 0.6 + 0.5)):
+        cap_lines = sum(1 for ln in lines if ln["text"].lstrip("‘“\"'([")[:1].isupper())
+        if cap_lines >= len(lines) * 0.7:
+            return True
+    return False
+
+
+def _first_sentence_remainder(text: str, max_words: int = 60) -> str:
+    """Extract the remainder of a sentence from the start of the next page's first body paragraph."""
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return ""
+    for m in _SENT_BREAK_RE.finditer(cleaned):
+        end_idx = m.end()
+        punct = m.group(1)
+        if punct.startswith(".") and not punct.startswith(".."):
+            before = cleaned[:m.start()]
+            tok = re.search(r"([A-Za-z]+)$", before)
+            if tok:
+                w = tok.group(1)
+                if w.lower() in _CONTINUATION_ABBREV or (len(w) == 1 and w.isupper()):
+                    continue
+        candidate = cleaned[:end_idx].strip()
+        if len(candidate.split()) <= max_words:
+            return candidate
+        break
+    words = cleaned.split()
+    if len(words) <= max_words:
+        return cleaned
+    return " ".join(words[:max_words]).rstrip(",;:") + "…"
 
 
 def _join_wrapped_lines(prev_text: str, next_text: str, *, is_mono: bool = False) -> str:
@@ -193,7 +393,7 @@ def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[st
             if not spans:
                 continue
             raw_concat = "".join(str(s.get("text", "")) for s in spans)
-            sanitized = _STRIP_GLYPHS_RE.sub("", raw_concat)
+            sanitized = _normalize_latin_ligatures(_STRIP_GLYPHS_RE.sub("", raw_concat), keep_trailing_shy=True)
             trailing_space = bool(sanitized and sanitized[-1].isspace())
             clean = " ".join(sanitized.split()).strip()
             if not clean:
@@ -266,6 +466,7 @@ def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[st
 
     kept_rows: list[list[dict[str, Any]]] = []
     n_rows = len(rows)
+    is_cover = pg.number == 0 and n_rows <= 6
     for r_idx, row in enumerate(rows):
         row_sorted = sorted(row, key=lambda x: x["x0"])
         ry0 = min(x["y0"] for x in row_sorted)
@@ -283,23 +484,30 @@ def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[st
         is_split_margin = len(row_sorted) >= 2 and (max_hgap >= 0.12 * pw or has_folio_seg)
 
         if r_idx == 0 and ypct < 10.0 and y1pct < 12.8 and (n_rows == 1 or rmax_sz < 1.28 * body_size):
-            if _FOLIO_NUM_RE.fullmatch(rtext):
+            next_ry0 = min(x["y0"] for x in rows[1]) if n_rows >= 2 else ph
+            gap_below = next_ry0 - ry1
+            if _FOLIO_NUM_RE.fullmatch(rtext) and (n_rows == 1 or gap_below >= 0.45 * body_lh):
                 continue
-            if is_split_margin and has_folio_seg and len(rtext) <= 120:
+            if not is_cover and is_split_margin and has_folio_seg and len(rtext) <= 120 and (n_rows == 1 or gap_below >= 0.45 * body_lh):
                 continue
-            if n_rows >= 2:
-                next_ry0 = min(x["y0"] for x in rows[1])
-                gap_below = next_ry0 - ry1
-                if alpha >= 3 and rtext.upper() == rtext:
+            if n_rows >= 2 and not is_cover:
+                if (
+                    alpha >= 3
+                    and rtext.upper() == rtext
+                    and len(rtext) <= 115
+                    and gap_below >= 0.75 * body_lh
+                    and (rmax_sz <= 0.95 * body_size or gap_below >= 1.1 * body_lh)
+                ):
                     continue
-                if is_split_margin and len(rtext) <= 120 and (has_folio_seg or gap_below >= 0.45 * body_lh):
+                if is_split_margin and len(rtext) <= 120 and gap_below >= 0.65 * body_lh:
                     continue
-                if ypct < 8.6 and len(rtext) <= 115 and (
+                if ypct < 8.6 and len(rtext) <= 115 and gap_below >= 0.75 * body_lh and (
                     (rmax_sz <= 0.92 * body_size and not _SENT_END_RE.search(rtext))
                     or "|" in rtext
-                    or "www." in rtext.lower()
-                    or "http://" in rtext.lower()
-                    or "https://" in rtext.lower()
+                    or (
+                        not _SENT_END_RE.search(rtext)
+                        and ("www." in rtext.lower() or "http://" in rtext.lower() or "https://" in rtext.lower())
+                    )
                     or (
                         not _SENT_END_RE.search(rtext)
                         and re.match(r"^(?:chapter|section|part)\s+[\divxlcdm]+\b", rtext, re.I)
@@ -308,30 +516,37 @@ def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[st
                     continue
 
         if r_idx == n_rows - 1 and (ypct >= 84.0 or y1pct >= 91.0):
-            if _FOLIO_NUM_RE.fullmatch(rtext):
+            prev_ry1 = max(x["y1"] for x in rows[r_idx - 1]) if n_rows >= 2 else 0.0
+            gap_above = ry0 - prev_ry1
+            if _FOLIO_NUM_RE.fullmatch(rtext) and (n_rows == 1 or gap_above >= 0.45 * body_lh):
                 continue
-            if is_split_margin and has_folio_seg and len(rtext) <= 110:
+            if not is_cover and is_split_margin and has_folio_seg and len(rtext) <= 110 and (n_rows == 1 or gap_above >= 0.45 * body_lh):
                 continue
-            if n_rows >= 2:
-                prev_ry1 = max(x["y1"] for x in rows[r_idx - 1])
-                gap_above = ry0 - prev_ry1
+            if n_rows >= 2 and not is_cover:
                 has_domain = bool(re.search(r"\.(?:com|org|net|edu|io)\b", rtext, re.I))
-                if (ypct >= 90.0 or y1pct >= 92.0) and len(rtext) < 45 and (not _SENT_END_RE.search(rtext) or has_domain):
+                if (
+                    (ypct >= 90.0 or y1pct >= 92.0)
+                    and gap_above >= 0.85 * body_lh
+                    and len(rtext) < 45
+                    and (rmax_sz <= 0.92 * body_size or gap_above >= 1.25 * body_lh)
+                    and not re.search(r"[,;:—–\-’”'\"]\s*$", rtext)
+                    and (not _SENT_END_RE.search(rtext) or has_domain)
+                ):
                     continue
-                if is_split_margin and len(rtext) <= 110 and gap_above >= 0.35 * body_lh:
+                if is_split_margin and len(rtext) <= 110 and gap_above >= 0.65 * body_lh:
                     continue
                 if (
                     rmax_sz <= 0.88 * body_size
                     and len(rtext) <= 95
-                    and gap_above >= 0.55 * body_lh
+                    and gap_above >= 0.75 * body_lh
                     and (not _SENT_END_RE.search(rtext) or has_domain)
                 ):
                     continue
                 if (
                     len(rtext) <= 95
-                    and gap_above >= 0.8 * body_lh
+                    and gap_above >= 0.85 * body_lh
                     and re.search(
-                        r"(?:free\s+ebooks|planet\s+ebook|www\.|https?://|all\s+rights\s+reserved)",
+                        r"(?:free\s+ebooks|planet\s+ebook|all\s+rights\s+reserved)",
                         rtext,
                         re.I,
                     )
@@ -461,6 +676,7 @@ def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[st
         if not paragraphs:
             p0 = dict(vl)
             p0["n_lines"] = 1
+            p0["lines"] = [vl]
             p0["last_x0"] = vl["flow_x0"]
             p0["last_x1"] = vl["box_x1"]
             p0["last_y0"] = vl["line_y0"]
@@ -502,8 +718,20 @@ def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[st
             and not prev_ends_sent
             and (prev_ends_hyphen or vl["text"][:1].islower())
         )
+        prev_mid = 0.5 * (prev["last_x0"] + prev["last_x1"])
+        curr_mid = 0.5 * (vl["box_x0"] + vl["box_x1"])
+        col_mid = 0.5 * (col_left + col_right)
+        both_centered = (
+            prev["last_x0"] >= col_left + 0.06 * col_w
+            and vl["box_x0"] >= col_left + 0.06 * col_w
+            and prev["last_x1"] <= col_right - 0.06 * col_w
+            and vl["box_x1"] <= col_right - 0.06 * col_w
+            and abs(prev_mid - col_mid) <= 0.08 * col_w
+            and abs(curr_mid - col_mid) <= 0.08 * col_w
+            and abs(prev_mid - curr_mid) <= 0.06 * col_w
+        )
         indented_new = False
-        if not prev["is_mono"] and not vl["is_mono"]:
+        if not prev["is_mono"] and not vl["is_mono"] and not both_centered:
             if dx_from_prev >= indent_thresh and not hanging_wrap:
                 indented_new = True
             elif (
@@ -538,6 +766,7 @@ def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[st
             prev["box_x1"] = max(prev["box_x1"], vl["box_x1"])
             prev["box_y1"] = max(prev["box_y1"], vl["box_y1"])
             prev["n_lines"] += 1
+            prev["lines"].append(vl)
             prev["last_x0"] = vl["flow_x0"]
             prev["last_x1"] = vl["box_x1"]
             prev["last_y0"] = vl["line_y0"]
@@ -547,6 +776,7 @@ def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[st
         else:
             p_new = dict(vl)
             p_new["n_lines"] = 1
+            p_new["lines"] = [vl]
             p_new["last_x0"] = vl["flow_x0"]
             p_new["last_x1"] = vl["box_x1"]
             p_new["last_y0"] = vl["line_y0"]
@@ -558,14 +788,17 @@ def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[st
     body_blocks: list[dict[str, Any]] = []
     clean_paragraphs: list[str] = []
     for m in paragraphs:
-        txt = m["text"].strip()
+        is_heading = m["max_size"] >= 1.22 * body_size and m["n_lines"] <= 3
+        if not m["is_mono"] and not is_heading and len(m["lines"]) >= 2:
+            if _is_verse_block(m["lines"], col_stats[m["col_id"]], indent_thresh):
+                m["text"] = "\n".join(ln["text"] for ln in m["lines"])
+        txt = m["text"].replace("\u00ad", "").strip()
         if not txt or re.fullmatch(r"[\d\s]+", txt):
             continue
-        if len(txt) >= 3 or (len(txt) >= 2 and any(c.isalpha() for c in txt)):
+        if len(txt) >= 3 or any(c.isalpha() for c in txt):
             clean_paragraphs.append(txt)
-        if len(txt) < 35:
+        if len(txt) < 8:
             continue
-        is_heading = m["max_size"] >= 1.22 * body_size and m["n_lines"] <= 3
         if is_heading or (len(txt) < 80 and not _SENT_END_RE.search(txt)):
             continue
         body_blocks.append(
@@ -594,15 +827,24 @@ def _extract_page_from_reflow_md(md: str, page: int) -> str:
             paras = [p.strip() for p in re.split(r"\n{2,}", raw_body) if p.strip()]
             cleaned: list[str] = []
             for p_idx, p in enumerate(paras):
-                one_line = " ".join(p.split())
+                one_line = _normalize_latin_ligatures(" ".join(p.split()))
                 alpha = sum(1 for c in one_line if c.isalpha())
-                if p_idx == 0 and len(one_line) <= 96 and alpha >= 3 and one_line.upper() == one_line:
+                if p_idx == 0 and len(one_line) <= 96 and alpha >= 3 and one_line.isupper():
                     continue
                 if p_idx == len(paras) - 1 and re.fullmatch(r"(?:page\s*)?[\divxlcdm]+", one_line, re.I):
                     continue
                 cleaned.append(one_line)
             return "\n\n".join(cleaned)
     return ""
+
+
+def cached_ocr_blocks(chapter, page):
+    """Reflow anchors only. Never assign page coordinates to OCR without geometry."""
+    text = _extract_page_from_reflow_md(chapter.get("reflow_md") or "", page)
+    if not text or text.startswith("_Scanned page"):
+        return []
+    return [{"idx": i, "text": _normalize_latin_ligatures(_STRIP_GLYPHS_RE.sub("", part)).strip(), "ocr": True}
+            for i, part in enumerate(text.split("\n\n"))]
 
 
 class LibraryStore:
@@ -676,6 +918,20 @@ class LibraryStore:
                     prompt TEXT NOT NULL,
                     target TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS verified_transfers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    recall_id INTEGER NOT NULL,
+                    book_id TEXT NOT NULL,
+                    chapter_id TEXT NOT NULL,
+                    chapter_title TEXT NOT NULL,
+                    start_page INTEGER NOT NULL,
+                    end_page INTEGER NOT NULL,
+                    source_page INTEGER,
+                    question TEXT NOT NULL,
+                    answer TEXT NOT NULL,
+                    explanation TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS recalls (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     book_id TEXT NOT NULL,
@@ -720,7 +976,97 @@ class LibraryStore:
         with self._conn() as con:
             return int(con.execute("SELECT COUNT(*) FROM books").fetchone()[0])
 
+    def _probe_epub(self, path: Path, source_root: str) -> dict[str, Any]:
+        """Validate & convert an EPUB2/3 into a stable PDF proxy in data_dir without touching the source folder."""
+        st = path.stat()
+        size_mb = round(st.st_size / (1024 * 1024), 2)
+        bid = _short_id(path)
+        proxy_res = epub_reader.ensure_epub_pdf_proxy(
+            path,
+            data_dir=self.data_dir,
+            book_id=bid,
+            covers_dir=self.covers_dir,
+        )
+        proxy_path_str = str(proxy_res.proxy_pdf_path)
+        if not proxy_res.reused_cached:
+            for key in [k for k in _PAGE_CACHE if k[0] == proxy_path_str]:
+                _PAGE_CACHE.pop(key, None)
+
+        with fitz.open(proxy_res.proxy_pdf_path) as doc:
+            signals = tr.extract_pdf_signals(doc, path)
+
+        opf_title = (proxy_res.metadata.title or "").strip()
+        if tr.is_meaningful_meta_title(opf_title) and not epub_reader.is_epub_filename(opf_title):
+            signals["title"] = tr._smart_title_case(opf_title)[:100]
+            signals["meta_title"] = opf_title[:120]
+        opf_author = (proxy_res.metadata.author or "").strip()
+        if tr.is_meaningful_author(opf_author):
+            signals["author"] = opf_author[:80]
+            signals["meta_author"] = opf_author[:80]
+        if proxy_res.metadata.isbn and proxy_res.metadata.isbn not in (signals.get("front_raw") or ""):
+            signals["front_raw"] = f"ISBN {proxy_res.metadata.isbn}\n{signals.get('front_raw') or ''}"[:2600]
+
+        return {
+            "id": bid,
+            "path": proxy_path_str,
+            "filename": path.name,
+            "sha256_head": _sha256_head(path),
+            "size_mb": size_mb,
+            "source_root": source_root,
+            **signals,
+        }
+
+    def _existing_active_fingerprints(self, con: sqlite3.Connection, exclude_ids: set[str] | None = None) -> dict[str, str]:
+        """Map full SHA-256 of non-demo active canonical books to book_id for mixed folder/upload dedup."""
+        demo_root = (Path(__file__).resolve().parent / "demo_library").resolve()
+        skip = exclude_ids or set()
+        rows = con.execute(
+            "SELECT id, path, filename, source_root FROM books WHERE active = 1 AND duplicate_of IS NULL"
+        ).fetchall()
+        fp_to_id: dict[str, str] = {}
+        for r in rows:
+            bid = str(r["id"])
+            if bid in skip:
+                continue
+            src_root = str(r["source_root"] or "")
+            if src_root:
+                try:
+                    if Path(src_root).resolve() == demo_root:
+                        continue
+                except OSError:
+                    pass
+            if epub_reader.is_epub_filename(r["filename"]):
+                sidecar = self.data_dir / "epub_proxies" / f"{bid}.json"
+                if sidecar.is_file():
+                    try:
+                        sha = str(json.loads(sidecar.read_text(encoding="utf-8")).get("sha256") or "")
+                        if sha:
+                            fp_to_id.setdefault(sha, bid)
+                            continue
+                    except Exception:
+                        pass
+            p = Path(str(r["path"]))
+            if p.is_file():
+                try:
+                    fp_to_id.setdefault(tr.compute_exact_fingerprint(p), bid)
+                except OSError:
+                    pass
+        return fp_to_id
+
+    @staticmethod
+    def _render_pdf_cover(doc: fitz.Document, cover_path: Path) -> None:
+        pix = doc[0].get_pixmap(dpi=95, alpha=False)
+        im = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+        if im.width > 360:
+            im = im.resize((360, int(im.height * 360 / im.width)), Image.Resampling.LANCZOS)
+        im.save(cover_path, format="JPEG", quality=84, optimize=True)
+
     def _probe_pdf(self, path: Path, source_root: str) -> dict[str, Any] | None:
+        if epub_reader.is_epub_filename(path):
+            try:
+                return self._probe_epub(path, source_root)
+            except Exception:
+                return None
         try:
             st = path.stat()
             size_mb = round(st.st_size / (1024 * 1024), 2)
@@ -730,19 +1076,18 @@ class LibraryStore:
                 pages = len(doc)
                 if pages < 4:
                     return None
-                # Render crisp page-1 cover thumbnail immediately (fast ~18ms)
+                # Render crisp page-1 cover thumbnail immediately, or redraw when the PDF is newer than the saved cover
                 bid = _short_id(path)
+                resolved_str = str(path.resolve())
                 cover_path = self.covers_dir / f"{bid}.jpg"
-                if not cover_path.is_file():
-                    pix = doc[0].get_pixmap(dpi=95, alpha=False)
-                    im = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                    if im.width > 360:
-                        im = im.resize((360, int(im.height * 360 / im.width)), Image.Resampling.LANCZOS)
-                    im.save(cover_path, format="JPEG", quality=84, optimize=True)
+                if (not cover_path.is_file()) or (st.st_mtime_ns > cover_path.stat().st_mtime_ns):
+                    self._render_pdf_cover(doc, cover_path)
+                    for key in [k for k in _PAGE_CACHE if k[0] == resolved_str]:
+                        _PAGE_CACHE.pop(key, None)
                 signals = tr.extract_pdf_signals(doc, path)
                 return {
                     "id": bid,
-                    "path": str(path.resolve()),
+                    "path": resolved_str,
                     "filename": path.name,
                     "sha256_head": _sha256_head(path),
                     "size_mb": size_mb,
@@ -754,6 +1099,7 @@ class LibraryStore:
 
     def _clean_snippet(self, raw_page_text: str, chapter_title: str) -> str:
         """Extract clean opening body prose, skipping running headers and repeated chapter title."""
+        raw_page_text = _normalize_latin_ligatures(raw_page_text)
         lines = [ln.strip() for ln in raw_page_text.splitlines() if ln.strip()]
         ct_norm = re.sub(r"[^a-z0-9]+", " ", chapter_title.lower()).strip()
         kept: list[str] = []
@@ -950,45 +1296,58 @@ class LibraryStore:
             if on_progress:
                 await on_progress(msg)
 
-        # 1. Discover PDFs (read-only)
-        await emit("Discovering PDFs across selected folders…")
+        # 1. Discover PDFs & EPUBs (read-only; never descend into store.data_dir)
+        await emit("Discovering books across selected folders…")
         candidates: list[tuple[int, float, Path, str]] = []
+        data_root = self.data_dir.resolve()
         for folder in folders:
             root = folder.expanduser().resolve()
-            if not root.exists():
+            if not root.exists() or root == data_root:
                 continue
             for dirpath, dirnames, filenames in os.walk(root):
-                dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
+                cur_dir = Path(dirpath).resolve()
+                dirnames[:] = [
+                    d
+                    for d in dirnames
+                    if d not in SKIP_DIRS
+                    and not d.startswith(".")
+                    and (cur_dir / d).resolve() != data_root
+                ]
                 for fn in filenames:
-                    if not fn.lower().endswith(".pdf") or fn.startswith("."):
+                    low_fn = fn.lower()
+                    if not low_fn.endswith((".pdf", ".epub")) or fn.startswith("."):
                         continue
                     fp = Path(dirpath) / fn
                     try:
                         st = fp.stat()
-                        if st.st_size < 2_000:
+                        min_bytes = 512 if low_fn.endswith(".epub") else 2_000
+                        if st.st_size < min_bytes:
                             continue
                         candidates.append((st.st_size, st.st_mtime, fp, str(root)))
                     except OSError:
                         continue
 
-        # Prioritize typical digital books (0.15 MB - 80 MB) & recent additions before oversized raw scans
+        # Prioritize typical digital books & recent additions before oversized raw scans
         def _cand_priority(item: tuple[int, float, Path, str]) -> tuple[int, float, int]:
-            sz, mtime, _, _ = item
-            sweet_spot = 1 if (150_000 <= sz <= 85_000_000) else 0
+            sz, mtime, fp_item, _ = item
+            lo_bytes = 5_000 if epub_reader.is_epub_filename(fp_item) else 150_000
+            sweet_spot = 1 if (lo_bytes <= sz <= 85_000_000) else 0
             return (sweet_spot, mtime, sz)
 
         probed: list[dict[str, Any]] = []
+        epub_floor = epub_reader.epub_min_pages(min_pages)
         for _, _, fp, root_s in sorted(candidates, key=_cand_priority, reverse=True):
             if len(probed) >= max_files:
                 break
             pr = self._probe_pdf(fp, root_s)
             if not pr:
                 continue
-            if pr["pages"] < min_pages and len(candidates) > 15:
+            req_pages = epub_floor if epub_reader.is_epub_filename(pr["filename"]) else min_pages
+            if pr["pages"] < req_pages and len(candidates) > 15:
                 continue
             probed.append(pr)
 
-        await emit(f"Probed {len(probed)} PDFs locally in {time.perf_counter() - t0:.2f}s (zero files moved).")
+        await emit(f"Probed {len(probed)} books locally in {time.perf_counter() - t0:.2f}s (zero files moved).")
 
         # 2. Exact & near-duplicate detection with canonical selection (prefers active progress, digital copy, clean filename, TOC)
         with self._conn() as con:
@@ -1001,7 +1360,19 @@ class LibraryStore:
                 """
             ).fetchall()
             preferred_ids = {str(r["id"]) for r in pref_rows}
+            existing_fps = (
+                {}
+                if clear_existing
+                else self._existing_active_fingerprints(con, exclude_ids={pr["id"] for pr in probed})
+            )
         tr.assign_duplicates(probed, preferred_ids=preferred_ids)
+        if existing_fps:
+            for pr in probed:
+                if not pr.get("duplicate_of"):
+                    ex_id = existing_fps.get(pr.get("exact_fingerprint") or "")
+                    if ex_id:
+                        pr["duplicate_of"] = ex_id
+                        pr["duplicate_reason"] = "exact_bytes"
 
         # 3. Batched Sarvam Prism triage (10 PDFs x 3 decisions per call, 0 output tokens!)
         prism_ms = 0
@@ -1052,6 +1423,22 @@ class LibraryStore:
 
         # Copy classification to duplicate entries so they show cleanly in Duplicates
         by_id = {pr["id"]: pr for pr in non_dupes}
+        missing_orig_ids = {
+            pr["duplicate_of"] for pr in probed if pr["duplicate_of"] and pr["duplicate_of"] not in by_id
+        }
+        if missing_orig_ids:
+            with self._conn() as con:
+                placeholders = ",".join("?" for _ in missing_orig_ids)
+                for row in con.execute(
+                    f"SELECT id, is_book, is_book_prob, shelf, cognitive_load FROM books WHERE id IN ({placeholders})",
+                    tuple(missing_orig_ids),
+                ):
+                    by_id[str(row["id"])] = {
+                        "is_book": bool(row["is_book"]),
+                        "is_book_prob": float(row["is_book_prob"]),
+                        "shelf": str(row["shelf"]),
+                        "cognitive_load": float(row["cognitive_load"]),
+                    }
         for pr in probed:
             if pr["duplicate_of"] and pr["duplicate_of"] in by_id:
                 orig = by_id[pr["duplicate_of"]]
@@ -1059,14 +1446,38 @@ class LibraryStore:
                 pr["is_book_prob"] = orig["is_book_prob"]
                 pr["shelf"] = orig["shelf"]
                 pr["cognitive_load"] = orig["cognitive_load"]
+            elif pr["duplicate_of"]:
+                pr.update(_offline_triage(pr))
 
         # 4. Persist books & chapters in SQLite
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        demo_root = (Path(__file__).resolve().parent / "demo_library").resolve()
+        scanned_roots = {f.expanduser().resolve() for f in folders if f.expanduser().exists()}
+        scanning_demo = any(r == demo_root or r.name == "demo_library" for r in scanned_roots)
         with self._conn() as con:
             # Switching folders archives the old shelf in the same transaction.
             # A cancelled scan must leave the existing library intact.
             if clear_existing:
                 con.execute("UPDATE books SET active = 0")
+            else:
+                for ar in con.execute("SELECT id, path, filename, source_root FROM books WHERE active = 1").fetchall():
+                    ar_root = None
+                    if ar["source_root"]:
+                        try:
+                            ar_root = Path(ar["source_root"]).resolve()
+                        except OSError:
+                            ar_root = None
+                    is_sample_row = bool(ar_root and (ar_root == demo_root or ar_root.name == "demo_library"))
+                    in_scanned = bool(ar_root and ar_root in scanned_roots)
+                    if (scanning_demo and is_sample_row) or in_scanned:
+                        p_disk = Path(str(ar["path"]))
+                        orig_epub_gone = (
+                            epub_reader.is_epub_filename(ar["filename"])
+                            and ar_root is not None
+                            and not (ar_root / ar["filename"]).is_file()
+                        )
+                        if (not p_disk.is_file()) or orig_epub_gone:
+                            con.execute("UPDATE books SET active = 0 WHERE id = ?", (ar["id"],))
             for pr in probed:
                 existing = con.execute("SELECT user_override, ocr_done, front_digest, title FROM books WHERE id = ?", (pr["id"],)).fetchone()
                 user_override = existing["user_override"] if existing else None
@@ -1180,34 +1591,65 @@ class LibraryStore:
         pdf_bytes: bytes,
         sarvam: sv.SarvamClient | None = None,
     ) -> dict[str, Any]:
-        """Accept a user-uploaded PDF in the web UI, triage via Sarvam Prism, recover chapters via 105B, and add to shelf."""
-        if not pdf_bytes or not pdf_bytes[:5].startswith(b"%PDF-"):
-            raise ValueError("Upload a valid PDF file.")
+        """Accept a user-uploaded PDF or EPUB in the web UI, triage via Sarvam Prism, recover chapters, and add to shelf."""
+        if not pdf_bytes:
+            raise ValueError("Upload a valid PDF or EPUB file.")
+        is_pdf = pdf_bytes[:5].startswith(b"%PDF-")
+        wants_epub = epub_reader.is_epub_filename(filename) or (
+            not is_pdf and epub_reader.looks_like_epub_bytes(pdf_bytes)
+        )
+        if not is_pdf and not wants_epub:
+            raise ValueError("Upload a valid PDF or EPUB file.")
         if len(pdf_bytes) > 15 * 1024 * 1024:
-            raise ValueError("PDF exceeds the 15 MB web upload limit.")
+            kind = "EPUB" if wants_epub else "PDF"
+            raise ValueError(f"{kind} exceeds the 15 MB web upload limit.")
+
         uploads_dir = self.data_dir / "uploads"
         uploads_dir.mkdir(parents=True, exist_ok=True)
         safe_stem = _slugify(Path(filename or "uploaded_book").stem)[:64] or "uploaded_book"
-        # Match private uploads only. Bundled demo copies have a different lifecycle.
-        digest = hashlib.sha256(pdf_bytes).hexdigest()[:20]
+        # Match private uploads and active non-demo books by exact SHA-256. Bundled demo copies have a different lifecycle.
+        full_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+        digest = full_sha256[:20]
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         with self._conn() as con:
             prior = con.execute(
                 "SELECT id FROM books WHERE source_root = ? AND sha256_head = ?",
                 (str(uploads_dir), digest),
             ).fetchone()
-            if prior:
-                con.execute("UPDATE books SET active = 1 WHERE id = ?", (prior["id"],))
-        if prior:
-            return {"book": self.get_book(prior["id"]), "mode": "duplicate"}
-        dest = uploads_dir / f"{safe_stem}_{digest}.pdf"
+            prior_id = str(prior["id"]) if prior else self._existing_active_fingerprints(con).get(full_sha256)
+            if prior_id:
+                con.execute("UPDATE books SET active = 1, created_at = ? WHERE id = ?", (now_iso, prior_id))
+        if prior_id:
+            return {"book": self.get_book(prior_id), "mode": "duplicate"}
+
+        ext = ".epub" if wants_epub else ".pdf"
+        dest = uploads_dir / f"{safe_stem}_{digest}{ext}"
         dest.write_bytes(pdf_bytes)
 
-        probe = self._probe_pdf(dest, str(uploads_dir))
-        if not probe:
-            dest.unlink(missing_ok=True)
-            raise ValueError("PDF must have at least 4 readable, unencrypted pages.")
+        if wants_epub:
+            try:
+                probe = self._probe_epub(dest, str(uploads_dir))
+            except epub_reader.EpubError as exc:
+                dest.unlink(missing_ok=True)
+                raise ValueError(str(exc)) from exc
+            except Exception as exc:
+                dest.unlink(missing_ok=True)
+                raise ValueError("Could not read this EPUB file. Check that it is an unencrypted, valid EPUB 2/3 book.") from exc
+            display_filename = epub_reader.ensure_epub_filename(filename, fallback_stem=safe_stem)
+        else:
+            probe = self._probe_pdf(dest, str(uploads_dir))
+            if not probe:
+                dest.unlink(missing_ok=True)
+                raise ValueError("PDF must have at least 4 readable, unencrypted pages.")
+            display_filename = filename or dest.name
 
-        probe["filename"] = filename or dest.name
+        probe["filename"] = display_filename
+        dest_stem_title = _clean_filename_title(dest.name)
+        clean_orig_title = _clean_filtered_title(display_filename)
+        cur_title = (probe.get("title") or "").strip()
+        if not cur_title or cur_title == dest_stem_title or digest.lower() in cur_title.lower():
+            probe["title"] = clean_orig_title
+        pdf_doc_path = Path(probe["path"])
         mode = "offline"
         extracted = []
         if sarvam:
@@ -1220,7 +1662,7 @@ class LibraryStore:
                     pass
                 if mode == "live" and probe["is_book"] and not probe["toc_raw"] and not probe["needs_ocr"]:
                     try:
-                        with fitz.open(dest) as doc:
+                        with fitz.open(pdf_doc_path) as doc:
                             pages_txt = [
                                 f"[Page {i + 1}] {' '.join(doc[i].get_text('text').split())[:950]}"
                                 for i in range(min(10, len(doc)))
@@ -1249,7 +1691,7 @@ class LibraryStore:
                 (
                     probe["id"],
                     probe["path"],
-                    filename or dest.name,
+                    display_filename,
                     digest,
                     probe["title"],
                     probe["author"],
@@ -1268,7 +1710,7 @@ class LibraryStore:
                 ),
             )
             con.execute("DELETE FROM chapters WHERE book_id = ?", (probe["id"],))
-            chs = self._build_chapters_for_doc(probe["id"], dest, probe["toc_raw"], extracted)
+            chs = self._build_chapters_for_doc(probe["id"], pdf_doc_path, probe["toc_raw"], extracted)
             for ch in chs:
                 con.execute(
                     """
@@ -1289,7 +1731,7 @@ class LibraryStore:
                     ),
                 )
             if probe["is_book"] and not probe["needs_ocr"]:
-                chapter_search.index_book(con, probe["id"], str(dest), self.has_search)
+                chapter_search.index_book(con, probe["id"], str(pdf_doc_path), self.has_search)
         return {
             "book": self.get_book(probe["id"]),
             "mode": mode,
@@ -1304,20 +1746,25 @@ class LibraryStore:
         language: str = "en-IN",
     ) -> dict[str, Any]:
         """Slice pages 1..8 of a scanned 0-text book and rescue title/TOC/triage via Document AI + Prism + 105B."""
+        import scan_ocr
+
         book = self.get_book(book_id)
         if not book:
             raise ValueError("Book not found.")
         path = Path(book["path"])
         with fitz.open(path) as src:
-            out = fitz.open()
-            out.insert_pdf(src, from_page=0, to_page=min(7, len(src) - 1))
-            sliced = out.tobytes(deflate=True)
-            out.close()
+            with fitz.open() as out:
+                out.insert_pdf(src, from_page=0, to_page=min(7, len(src) - 1))
+                sliced = out.tobytes(deflate=True)
 
         lang = language if language in sv.LANGUAGE_BY_CODE else "en-IN"
         async with httpx.AsyncClient(timeout=90.0) as http:
-            parsed = await sarvam.parse_pdf_slice(http, sliced, f"rescue_{path.name[:30]}.pdf", language=lang)
-            md = parsed["markdown"]
+            parsed = await scan_ocr.call_parse_pdf_slice(
+                sarvam, http, sliced, f"rescue_{path.name[:30]}.pdf", language=lang
+            )
+            md = str(parsed.get("markdown") or "").strip() or "\n\n---\n\n".join(
+                str(p).strip() for p in (parsed.get("pages") or []) if str(p).strip()
+            )
             toc_res = await sarvam.extract_toc(http, md)
             new_title = toc_res.get("title") or book["title"]
             if not _is_meaningful_meta_title(new_title):
@@ -1375,10 +1822,12 @@ class LibraryStore:
                         """,
                         (ch["id"], ch["book_id"], ch["idx"], ch["title"], ch["start_page"], ch["end_page"], ch["est_min"], ch["source"], ch["snippet"]),
                     )
+            scan_ocr.record_book_language(con, book_id, lang)
         return {
             "book": self.get_book(book_id),
-            "docai_s": parsed["elapsed_s"],
+            "docai_s": parsed.get("elapsed_s", 0.0),
             "chars_recovered": len(md),
+            "language": lang,
         }
 
     @staticmethod
@@ -1395,6 +1844,7 @@ class LibraryStore:
         return {
             "chapter_count": len(chapters),
             "completed_chapters": len(chapters) - len(unfinished),
+            "resume_page": next_ch["last_read_page"] if next_ch else None,
             "remaining_minutes": math.ceil(remaining),
             "next_chapter_id": next_ch["id"] if next_ch else None,
             "min_est": min((c["est_min"] for c in chapters), default=10),
@@ -1449,11 +1899,18 @@ class LibraryStore:
         filtered: list[dict[str, Any]] = []
         duplicates: list[dict[str, Any]] = []
         shelves: dict[str, int] = {}
+        demo_dir = (Path(__file__).resolve().parent / "demo_library").resolve()
 
         for r in rows:
             r.update(self._summarize_book_chapters(chapters_by_book.get(r["id"], [])))
             r["bookmark"] = bookmarks.get(r["id"])
-            r["sample"] = Path(r["source_root"]) == Path(__file__).resolve().parent / "demo_library"
+            r_root = None
+            if r.get("source_root"):
+                try:
+                    r_root = Path(r["source_root"]).resolve()
+                except OSError:
+                    r_root = None
+            r["sample"] = bool(r_root and (r_root == demo_dir or r_root.name == "demo_library"))
             r["cover_url"] = f"/api/books/{r['id']}/cover"
             r["shelf_label"] = sv.SHELF_LABELS.get(r["shelf"], r["shelf"])
             eff_is_book = (r["user_override"] == "book") or (r["user_override"] is None and bool(r["is_book"]))
@@ -1462,9 +1919,13 @@ class LibraryStore:
             if r["duplicate_of"]:
                 duplicates.append(r)
             elif eff_is_book:
+                if _UPLOAD_HASH_TAIL_RE.search(r.get("title") or ""):
+                    r["title"] = _clean_filtered_title(r["filename"], r["title"])
                 books.append(r)
                 shelves[r["shelf"]] = shelves.get(r["shelf"], 0) + 1
             else:
+                r["title"] = _clean_filtered_title(r["filename"], r.get("title") or "")
+                r["filter_reason"] = _describe_filter_reason(r)
                 filtered.append(r)
 
         for rec in recent_recalls:
@@ -1476,22 +1937,37 @@ class LibraryStore:
             except Exception:
                 rec["echo"] = None
 
-        # Keep unrescued scans at the end of the shelf so identified books lead desktop & mobile
+        # Newly uploaded and personal books appear first on "Your shelf" ahead of samples; unrescued scans trail within each tier.
+        books.sort(key=lambda b: (b.get("title") or "").lower())
         books.sort(
             key=lambda b: (
+                max(str(b.get("last_opened_at") or ""), str(b.get("created_at") or ""))
+                if not b.get("sample")
+                else str(b.get("last_opened_at") or "")
+            ),
+            reverse=True,
+        )
+        books.sort(
+            key=lambda b: (
+                1 if b.get("sample") else 0,
                 1 if (b.get("needs_ocr") and not b.get("ocr_done")) else 0,
-                0 if b.get("last_opened_at") else 1,
-                (b.get("title") or "").lower(),
             )
         )
 
-        # Keep a reader's place even when a memory check is due.
+        # Keep a reader's place even when a memory check is due; personal books take priority over bundled samples.
         visible = {b["id"] for b in books}
         due_rows = [d for d in due_rows if d["book_id"] in visible]
         featured = None
         book = max(
             (b for b in books if b["next_chapter_id"]),
-            key=lambda b: (b["last_opened_at"] or (b["created_at"] if not b["sample"] else ""), not (b["needs_ocr"] and not b["ocr_done"]), b["chapter_count"]),
+            # Personal books take priority over samples; give a fresh demo reader a complete short story to finish.
+            key=lambda b: (
+                not b["sample"],
+                not (b["needs_ocr"] and not b["ocr_done"]),
+                max(b["last_opened_at"] or "", b["created_at"] if not b["sample"] else ""),
+                b["sample"] and b["filename"] == "ferry.pdf",
+                b["chapter_count"],
+            ),
             default=None,
         )
         if book:
@@ -1534,6 +2010,12 @@ class LibraryStore:
             if not row:
                 return None
             book = dict(row)
+            eff_is_book = (book["user_override"] == "book") or (book["user_override"] is None and bool(book["is_book"]))
+            if not eff_is_book:
+                book["title"] = _clean_filtered_title(book["filename"], book.get("title") or "")
+                book["filter_reason"] = _describe_filter_reason(book)
+            elif _UPLOAD_HASH_TAIL_RE.search(book.get("title") or ""):
+                book["title"] = _clean_filtered_title(book["filename"], book["title"])
             book["cover_url"] = f"/api/books/{book['id']}/cover"
             book["shelf_label"] = sv.SHELF_LABELS.get(book["shelf"], book["shelf"])
             chs = [
@@ -1551,6 +2033,10 @@ class LibraryStore:
                     "UPDATE books SET user_override = 'book', shelf = CASE WHEN shelf IN ('nonbook_noise','academic_paper') THEN 'fiction_narrative' ELSE shelf END WHERE id = ?",
                     (book_id,),
                 )
+                row = con.execute("SELECT path, needs_ocr FROM books WHERE id = ?", (book_id,)).fetchone()
+                if row and not row["needs_ocr"] and Path(row["path"]).is_file():
+                    if not con.execute("SELECT 1 FROM page_counts WHERE book = ?", (book_id,)).fetchone():
+                        chapter_search.index_book(con, book_id, row["path"], self.has_search)
             elif override == "hide":
                 con.execute("UPDATE books SET user_override = 'hide' WHERE id = ?", (book_id,))
             else:
@@ -1609,6 +2095,8 @@ class LibraryStore:
             else:
                 with fitz.open(ch["book_path"]) as doc:
                     blocks, _ = _extract_page_elements(doc[page - 1])
+                if not blocks:
+                    blocks = cached_ocr_blocks(ch, page)
                 if not 0 <= block_idx < len(blocks):
                     raise ValueError("Paragraph not found.")
                 con.execute("INSERT OR REPLACE INTO bookmarks VALUES (?, ?, ?, ?, ?)",
@@ -1634,16 +2122,10 @@ class LibraryStore:
         return terms[:12]
 
     def get_chapter(self, chapter_id: str) -> dict[str, Any] | None:
+        import scan_ocr
+
         with self._conn() as con:
-            row = con.execute(
-                """
-                SELECT c.*, b.title AS book_title, b.author AS book_author, b.path AS book_path,
-                       b.pages AS book_pages, b.shelf, b.cognitive_load, b.needs_ocr
-                FROM chapters c JOIN books b ON b.id = c.book_id AND b.active = 1
-                WHERE c.id = ?
-                """,
-                (chapter_id,),
-            ).fetchone()
+            row = scan_ocr.fetch_chapter_row(con, chapter_id)
             if not row:
                 return None
             out = dict(row)
@@ -1652,6 +2134,20 @@ class LibraryStore:
 
     def get_cover_path(self, book_id: str) -> Path | None:
         p = self.covers_dir / f"{book_id}.jpg"
+        with self._conn() as con:
+            row = con.execute("SELECT path, filename FROM books WHERE id = ? AND active = 1", (book_id,)).fetchone()
+        if row and not epub_reader.is_epub_filename(row["filename"]):
+            pdf_path = Path(str(row["path"]))
+            if pdf_path.is_file():
+                try:
+                    if (not p.is_file()) or (pdf_path.stat().st_mtime_ns > p.stat().st_mtime_ns):
+                        with fitz.open(pdf_path) as doc:
+                            if not doc.is_encrypted and len(doc) >= 1:
+                                self._render_pdf_cover(doc, p)
+                        for key in [k for k in _PAGE_CACHE if k[0] == str(pdf_path)]:
+                            _PAGE_CACHE.pop(key, None)
+                except Exception:
+                    pass
         return p if p.is_file() else None
 
     def render_page_png(self, book_id: str, page_1based: int, dpi: int = 165) -> bytes:
@@ -1694,6 +2190,7 @@ class LibraryStore:
         sarvam: sv.SarvamClient | None = None,
         max_minutes: int | None = None,
         wpm: int = 220,
+        shelf_paces: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """Rank chapters and fit consecutive whole-page sittings across active books (offline or single-pass Sarvam Prism)."""
         import ranking as rk
@@ -1729,6 +2226,23 @@ class LibraryStore:
                     counts_by_path[path] = dict(enumerate(chapter_search.word_counts(con, ch["book_id"]), 1))
             if self.has_search:
                 chapter_search.find_matches(con, rows, parsed["topic_tokens"])
+                if len(parsed["specific_topic_tokens"]) == 1 and rk.should_abstain_topical(rows, parsed):
+                    tok = parsed["specific_topic_tokens"][0]
+                    if len(tok) >= 3 and re.fullmatch(r"[a-z0-9]+", tok):
+                        by_book: dict[str, list[dict[str, Any]]] = {}
+                        for ch in rows:
+                            if ch["shelf"] != "fiction_narrative":
+                                by_book.setdefault(ch["book_id"], []).append(ch)
+                        for hit in con.execute(
+                            "SELECT book, page FROM passages WHERE passages MATCH ? ORDER BY rank LIMIT 80",
+                            (f'"{tok}"',),
+                        ):
+                            for ch in by_book.get(hit["book"], []):
+                                start = ch["start_page"] if ch["completed_at"] else ch["last_read_page"] or ch["start_page"]
+                                if start <= hit["page"] <= ch["end_page"]:
+                                    if not ch.get("matched_phrase"):
+                                        ch.update(matched_phrase=tok, matched_page=hit["page"])
+                                    break
 
         total_rows = len(rows)
         rows = rk.annotate_progression(rows)
@@ -1755,6 +2269,43 @@ class LibraryStore:
                 "mode": "empty",
             }
 
+        loose = rk.should_abstain_topical(rows, parsed)
+        if loose:
+            with self._conn() as con:
+                filt_rows = [
+                    dict(r)
+                    for r in con.execute(
+                        """
+                        SELECT b.id, b.filename, b.title, b.author, b.shelf, b.user_override,
+                               b.needs_ocr, b.front_digest, b.toc_json,
+                               GROUP_CONCAT(COALESCE(c.title, '') || ' ' || COALESCE(c.snippet, ''), ' ') AS chapter_text
+                        FROM books b
+                        LEFT JOIN chapters c ON c.book_id = b.id
+                        WHERE b.duplicate_of IS NULL
+                          AND b.active = 1
+                          AND (b.user_override = 'hide' OR (b.user_override IS NULL AND b.is_book = 0))
+                        GROUP BY b.id
+                        """
+                    ).fetchall()
+                ]
+            for fr in filt_rows:
+                fr["title"] = _clean_filtered_title(fr["filename"], fr.get("title") or "")
+                fr["filter_reason"] = _describe_filter_reason(fr)
+            filtered_matches = rk.match_filtered_documents(filt_rows, parsed)
+        # No page uses these words. Prism can still find the nearest meaning, shown as only the closest.
+        if loose and (filtered_matches or not sarvam):
+            return {
+                "picks": [],
+                "abstained": True,
+                "filtered_matches": filtered_matches,
+                "max_minutes": max_minutes,
+                "reason": rk.build_abstention_reason(parsed, filtered_matches),
+                "pool_size": 0,
+                "book_count": 0,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000),
+                "mode": "empty",
+            }
+
         mode = "offline"
         page_words_cache = counts_by_path
         pool: dict[str, dict[str, Any]] = {c["id"]: c for c in rows}
@@ -1768,6 +2319,7 @@ class LibraryStore:
                 max_minutes=max_minutes,
                 wpm=wpm,
                 limit=180,
+                shelf_paces=shelf_paces,
                 parsed=parsed,
                 page_words_cache=page_words_cache,
             )
@@ -1794,17 +2346,18 @@ class LibraryStore:
         for cid, prob in ranked:
             if cid not in pool:
                 continue
+            pace = (shelf_paces or {}).get(pool[cid].get("shelf"), wpm)
             ch = (
                 dict(fitted[cid])
                 if cid in fitted
-                else rk.fit_sitting(pool[cid], max_minutes, wpm, page_words_cache=page_words_cache)
+                else rk.fit_sitting(pool[cid], max_minutes, pace, page_words_cache=page_words_cache)
             )
             if not ch:
                 continue
             if ch.get("matched_page", 0) > ch["end_page"]:
                 ch.pop("matched_page")
                 ch.pop("matched_phrase")
-            ch["reason"] = rk.build_pick_reason(ch, parsed, max_minutes=max_minutes, wpm=wpm)
+            ch["reason"] = rk.build_pick_reason(ch, parsed, max_minutes=max_minutes, wpm=pace)
             rk.strip_internal_fields(ch)
             ch.pop("needs_ocr", None)
             ch.pop("ocr_done", None)
@@ -1839,6 +2392,7 @@ class LibraryStore:
         )
         return {
             "picks": picks,
+            "loose": loose,
             "max_minutes": max_minutes,
             "reason": empty_reason,
             "pool_size": len(pool),
@@ -1847,54 +2401,157 @@ class LibraryStore:
             "mode": mode if picks else "empty",
         }
 
-    async def get_chapter_reflow(self, chapter_id: str, sarvam: sv.SarvamClient | None = None) -> dict[str, Any]:
-        """Return Clean Text Markdown for a chapter (Document AI Parse for scanned pages, fast PyMuPDF clean reflow for digital)."""
+    async def get_chapter_reflow(
+        self,
+        chapter_id: str,
+        sarvam: sv.SarvamClient | None = None,
+        language: str | None = None,
+    ) -> dict[str, Any]:
+        """Return Clean Text Markdown for a chapter, merging existing single-page OCR and reflowing missing pages."""
+        import scan_ocr
+
         ch = self.get_chapter(chapter_id)
         if not ch:
             raise ValueError("Chapter not found.")
-        if ch.get("reflow_md"):
-            return {"markdown": ch["reflow_md"], "source": "cached", "elapsed_s": 0.0}
+
+        lang = scan_ocr.resolve_ocr_language(ch, language)
+        offline_any_lang = sarvam is None and language is None
+        book_id = str(ch["book_id"])
+        existing_raw_md = str(ch.get("reflow_md") or "")
+        with self._conn() as con:
+            known_ocr, stale_ocr = scan_ocr.load_book_ocr_pages(
+                con, book_id, lang, allow_any_language=offline_any_lang
+            )
+        reflow_pages = {
+            p: body
+            for p, body in scan_ocr.parse_valid_reflow_pages(existing_raw_md).items()
+            if p not in stale_ocr
+        }
 
         with fitz.open(ch["book_path"]) as doc:
-            end_p = min(ch["end_page"], ch["start_page"] + 15, len(doc))
-            raw_pages = [doc[p - 1].get_text("text").strip() for p in range(ch["start_page"], end_p + 1)]
-            avg_c = sum(len(t) for t in raw_pages) // max(1, len(raw_pages))
+            start_p = int(ch["start_page"])
+            end_p = min(int(ch["end_page"]), len(doc))
+            if end_p < start_p:
+                return {"markdown": "", "source": "local_text", "elapsed_s": 0.0}
 
-            if avg_c < 90 and sarvam:
-                out = fitz.open()
-                out.insert_pdf(doc, from_page=ch["start_page"] - 1, to_page=end_p - 1)
-                sliced = out.tobytes(deflate=True)
-                out.close()
-                async with httpx.AsyncClient(timeout=90.0) as http:
-                    res = await sarvam.parse_pdf_slice(http, sliced, f"reflow_{chapter_id}.pdf")
-                pages_md = res.get("pages") or []
-                if pages_md:
-                    md = "\n\n".join(
-                        f"### Page {ch['start_page'] + i}\n\n{pg_txt}"
-                        for i, pg_txt in enumerate(pages_md)
-                        if pg_txt.strip()
-                    )
-                else:
-                    md = res["markdown"]
-                src_label = "document_ai"
-                elapsed_s = res["elapsed_s"]
-            else:
-                blocks = [f"### Page {ch['start_page'] + i}\n\n{t}" for i, t in enumerate(raw_pages) if t]
-                md = "\n\n".join(blocks) or "_Scanned page — configure SARVAM_API_KEY to reflow via Document AI._"
-                src_label = "local_text"
-                elapsed_s = 0.02
+            raw_texts: dict[int, str] = {}
+            digital_pages: dict[int, str] = {}
+            page_has_img: dict[int, bool] = {}
+            for p in range(start_p, end_p + 1):
+                pg = doc[p - 1]
+                _, paras = _extract_page_elements(pg)
+                raw_txt = _STRIP_GLYPHS_RE.sub("", pg.get_text("text")).strip()
+                raw_texts[p] = raw_txt
+                has_img = bool(pg.get_images())
+                page_has_img[p] = has_img
+                char_total = sum(len(x) for x in paras)
+                if char_total >= 35 or len(raw_txt) >= 90 or (paras and not ch.get("needs_ocr") and not has_img):
+                    digital_pages[p] = "\n\n".join(paras).strip() if paras else raw_txt
 
+        avg_c = sum(len(t) for t in raw_texts.values()) // max(1, len(raw_texts))
+        page_bodies: dict[int, str] = {}
+        missing_ocr: list[int] = []
+        used_existing_cache = False
+
+        for p in range(start_p, end_p + 1):
+            if p in digital_pages:
+                page_bodies[p] = digital_pages[p]
+            elif p in known_ocr:
+                page_bodies[p] = known_ocr[p]
+                used_existing_cache = True
+            elif p in reflow_pages:
+                page_bodies[p] = reflow_pages[p]
+                used_existing_cache = True
+            elif ch.get("needs_ocr") or page_has_img.get(p) or avg_c < 90:
+                missing_ocr.append(p)
+            elif raw_texts.get(p):
+                page_bodies[p] = raw_texts[p]
+
+        if not missing_ocr:
+            md = scan_ocr.format_reflow_pages(page_bodies, start_p, end_p)
+            was_cached = bool(md) and (md == existing_raw_md.strip() or used_existing_cache)
+            if md and md != existing_raw_md:
+                with self._conn() as con:
+                    con.execute("UPDATE chapters SET reflow_md = ? WHERE id = ?", (md, chapter_id))
+            elif not md and scan_ocr.is_placeholder(existing_raw_md):
+                with self._conn() as con:
+                    con.execute("UPDATE chapters SET reflow_md = '' WHERE id = ?", (chapter_id,))
+            if not md:
+                return {"markdown": scan_ocr.PLACEHOLDER_TEXT, "source": "local_text", "elapsed_s": 0.0}
+            return {
+                "markdown": md,
+                "source": "cached" if was_cached else "local_text",
+                "elapsed_s": 0.0 if was_cached else 0.02,
+            }
+
+        if not sarvam:
+            md = scan_ocr.format_reflow_pages(page_bodies, start_p, end_p)
+            if md:
+                if md != existing_raw_md:
+                    with self._conn() as con:
+                        con.execute("UPDATE chapters SET reflow_md = ? WHERE id = ?", (md, chapter_id))
+                return {
+                    "markdown": md,
+                    "source": "cached" if used_existing_cache else "local_text",
+                    "elapsed_s": 0.0,
+                }
+            if scan_ocr.is_placeholder(existing_raw_md) and existing_raw_md:
+                with self._conn() as con:
+                    con.execute("UPDATE chapters SET reflow_md = '' WHERE id = ?", (chapter_id,))
+            return {"markdown": scan_ocr.PLACEHOLDER_TEXT, "source": "local_text", "elapsed_s": 0.02}
+
+        newly_ocred: dict[int, str] = {}
+        total_elapsed = 0.0
+        async with httpx.AsyncClient(timeout=90.0) as http:
+            for offset in range(0, len(missing_ocr), scan_ocr.MAX_REFLOW_SLICE_PAGES):
+                batch = missing_ocr[offset : offset + scan_ocr.MAX_REFLOW_SLICE_PAGES]
+                sliced = scan_ocr.slice_pdf_pages(ch["book_path"], batch)
+                res = await scan_ocr.call_parse_pdf_slice(
+                    sarvam, http, sliced, f"reflow_{chapter_id}_{batch[0]}_{batch[-1]}.pdf", language=lang
+                )
+                total_elapsed += float(res.get("elapsed_s") or 0.0)
+                mapped, expected_non_empty = scan_ocr.extract_strict_slice_pages(res, batch)
+                if mapped is None:
+                    # One or more pages in the multi-page slice were blank; disambiguate 1-by-1 so later pages never shift.
+                    disambiguated: dict[int, str] = {}
+                    actual_non_empty = 0
+                    for single_p in batch:
+                        s_bytes = scan_ocr.slice_pdf_pages(ch["book_path"], [single_p])
+                        s_res = await scan_ocr.call_parse_pdf_slice(
+                            sarvam, http, s_bytes, f"page_{chapter_id}_{single_p}.pdf", language=lang
+                        )
+                        total_elapsed += float(s_res.get("elapsed_s") or 0.0)
+                        s_map, s_non_empty = scan_ocr.extract_strict_slice_pages(s_res, [single_p])
+                        assert s_map is not None
+                        disambiguated[single_p] = s_map[single_p]
+                        actual_non_empty += s_non_empty
+                    if actual_non_empty != expected_non_empty:
+                        raise sv.SarvamAPIError("Could not match scanned text to its original pages.")
+                    mapped = disambiguated
+                newly_ocred.update(mapped)
+
+        page_bodies.update(newly_ocred)
         with self._conn() as con:
-            con.execute("UPDATE chapters SET reflow_md = ? WHERE id = ?", (md, chapter_id))
-        return {"markdown": md, "source": src_label, "elapsed_s": elapsed_s}
+            persisted_ocr_md = scan_ocr.persist_ocr_pages(
+                con, book_id, lang, newly_ocred, target_chapter_id=chapter_id
+            )
+            full_md = scan_ocr.format_reflow_pages(page_bodies, start_p, end_p)
+            if full_md and full_md != persisted_ocr_md:
+                con.execute("UPDATE chapters SET reflow_md = ? WHERE id = ?", (full_md, chapter_id))
+            else:
+                full_md = persisted_ocr_md
+        return {"markdown": full_md, "source": "document_ai", "elapsed_s": round(total_elapsed, 2)}
 
     async def get_page_clean_text(
         self,
         chapter_id: str,
         page: int,
         sarvam: sv.SarvamClient | None = None,
+        language: str | None = None,
     ) -> str:
-        """Extract clean multi-paragraph text for ONE specific page (digital PyMuPDF or cached/lazy Document AI)."""
+        """Extract clean multi-paragraph text for ONE specific page (digital PyMuPDF or cached/lazy 1-page Document AI)."""
+        import scan_ocr
+
         ch = self.get_chapter(chapter_id)
         if not ch:
             raise ValueError("Chapter not found.")
@@ -1902,35 +2559,82 @@ class LibraryStore:
         if page < 1 or page > book_pages:
             raise ValueError(f"Page {page} is out of range (1..{book_pages}).")
 
-        cached_page = _STRIP_GLYPHS_RE.sub("", _extract_page_from_reflow_md(ch.get("reflow_md") or "", page)).strip()
+        lang = scan_ocr.resolve_ocr_language(ch, language)
+        offline_any_lang = sarvam is None and language is None
+        book_id = str(ch["book_id"])
+        with self._conn() as con:
+            found_cached, cached_raw = scan_ocr.read_cached_ocr_page(
+                con,
+                book_id,
+                ch.get("reflow_md"),
+                page,
+                lang,
+                allow_any_language=offline_any_lang,
+            )
+            if found_cached and cached_raw and ch["start_page"] <= page <= ch["end_page"]:
+                if not _extract_page_from_reflow_md(ch.get("reflow_md") or "", page):
+                    scan_ocr.sync_book_chapters_reflow(con, book_id, lang, target_chapter_id=chapter_id)
+
+        cached_display = (
+            scan_ocr.render_clean_page_display(cached_raw, page, _extract_page_from_reflow_md)
+            if found_cached
+            else ""
+        )
+
         with fitz.open(ch["book_path"]) as doc:
             pg = doc[page - 1]
             _, clean_paras = _extract_page_elements(pg)
-            char_total = sum(len(p) for p in clean_paras)
-            if char_total >= 35 or (
-                clean_paras and not cached_page and not ch.get("needs_ocr") and not pg.get_images()
-            ):
-                return "\n\n".join(clean_paras)
-            if cached_page:
-                return cached_page
-            if sarvam:
-                # Lazy single-page Document AI OCR if outside cached reflow
-                if ch["start_page"] <= page <= min(ch["end_page"], ch["start_page"] + 15):
-                    ref = await self.get_chapter_reflow(chapter_id, sarvam=sarvam)
-                    from_ref = _STRIP_GLYPHS_RE.sub("", _extract_page_from_reflow_md(ref["markdown"], page)).strip()
-                    if from_ref:
-                        return from_ref
-                out = fitz.open()
-                out.insert_pdf(doc, from_page=page - 1, to_page=page - 1)
-                sliced = out.tobytes(deflate=True)
-                out.close()
-                async with httpx.AsyncClient(timeout=90.0) as http:
-                    parsed = await sarvam.parse_pdf_slice(http, sliced, f"page_{chapter_id}_{page}.pdf")
-                return _STRIP_GLYPHS_RE.sub("", parsed.get("markdown") or "").strip()
-            if clean_paras:
-                return "\n\n".join(clean_paras)
+            has_images = bool(pg.get_images())
 
-        return cached_page or "_Scanned page — configure SARVAM_API_KEY to reflow via Document AI._"
+        char_total = sum(len(p) for p in clean_paras)
+        if char_total >= 35 or (
+            clean_paras and not cached_display and not ch.get("needs_ocr") and not has_images
+        ):
+            return "\n\n".join(clean_paras)
+        if found_cached:
+            if cached_display:
+                return cached_display
+            return "\n\n".join(clean_paras) if clean_paras else ""
+
+        if sarvam:
+            async with scan_ocr.page_ocr_lock(book_id, page, lang):
+                with self._conn() as con:
+                    fresh_ch = scan_ocr.fetch_chapter_row(con, chapter_id)
+                    fresh_reflow = str(fresh_ch["reflow_md"] or "") if fresh_ch else ""
+                    found_now, cached_now = scan_ocr.read_cached_ocr_page(
+                        con, book_id, fresh_reflow, page, lang
+                    )
+                    if found_now and cached_now and ch["start_page"] <= page <= ch["end_page"]:
+                        if not _extract_page_from_reflow_md(fresh_reflow, page):
+                            scan_ocr.sync_book_chapters_reflow(con, book_id, lang, target_chapter_id=chapter_id)
+                if found_now:
+                    disp_now = scan_ocr.render_clean_page_display(
+                        cached_now, page, _extract_page_from_reflow_md
+                    )
+                    return disp_now or ("\n\n".join(clean_paras) if clean_paras else "")
+
+                sliced = scan_ocr.slice_pdf_pages(ch["book_path"], [page])
+                async with httpx.AsyncClient(timeout=90.0) as http:
+                    parsed = await scan_ocr.call_parse_pdf_slice(
+                        sarvam, http, sliced, f"page_{chapter_id}_{page}.pdf", language=lang
+                    )
+                mapped, _ = scan_ocr.extract_strict_slice_pages(parsed, [page])
+                assert mapped is not None
+                stored_body = mapped[page]
+                with self._conn() as con:
+                    scan_ocr.persist_ocr_pages(
+                        con, book_id, lang, {page: stored_body}, target_chapter_id=chapter_id
+                    )
+                display = scan_ocr.render_clean_page_display(
+                    stored_body, page, _extract_page_from_reflow_md
+                )
+                if display:
+                    return display
+                return "\n\n".join(clean_paras) if clean_paras else ""
+
+        if clean_paras:
+            return "\n\n".join(clean_paras)
+        return scan_ocr.PLACEHOLDER_TEXT
 
     async def get_page_blocks(
         self,
@@ -1947,8 +2651,38 @@ class LibraryStore:
         if page < 1 or page > book_pages:
             raise ValueError(f"Page {page} is out of range (1..{book_pages}).")
 
+        continues: str | None = None
         with fitz.open(ch["book_path"]) as doc:
-            raw_blocks, _ = _extract_page_elements(doc[page - 1])
+            raw_blocks, clean_paras = _extract_page_elements(doc[page - 1])
+            if (
+                clean_paras
+                and page < int(ch["end_page"])
+                and page < len(doc)
+                and not _SENT_END_RE.search(clean_paras[-1])
+            ):
+                last_p = clean_paras[-1]
+                is_last_heading = (
+                    (not raw_blocks or raw_blocks[-1]["text"] != last_p)
+                    and len(last_p) < 80
+                    and (
+                        last_p.isupper()
+                        or bool(re.match(r"^(?:chapter|section|part|book)\s+[\divxlcdm]+\b", last_p, re.I))
+                    )
+                )
+                if not is_last_heading:
+                    next_blocks, next_paras = _extract_page_elements(doc[page])
+                    if next_paras:
+                        first_next = next_paras[0]
+                        is_next_heading = (
+                            bool(next_blocks)
+                            and next_blocks[0]["text"] != first_next
+                            and not _SENT_END_RE.search(first_next)
+                            and len(first_next) < 80
+                        )
+                        if not is_next_heading:
+                            rem = _first_sentence_remainder(first_next, max_words=60)
+                            if rem:
+                                continues = rem
 
         # Anti-Slop Rule 9: Scanned 0-text PDFs return empty spatial blocks cleanly — never fabricate highlight boxes
         if not raw_blocks:
@@ -1959,6 +2693,7 @@ class LibraryStore:
                 "needs_ocr": bool(ch.get("needs_ocr")),
                 "blocks": [],
                 "crux_idx": None,
+                "continues": continues,
                 "mode": "scanned_empty",
                 "elapsed_ms": int((time.perf_counter() - t0) * 1000),
             }
@@ -2002,6 +2737,7 @@ class LibraryStore:
             "needs_ocr": bool(ch.get("needs_ocr")),
             "blocks": blocks_out,
             "crux_idx": enforced_crux,
+            "continues": continues,
             "mode": mode,
             "elapsed_ms": elapsed_ms,
         }
@@ -2028,7 +2764,7 @@ class LibraryStore:
             raise ValueError(f"Page {page} is out of range (1..{book_pages}).")
 
         para_clean = " ".join((paragraph_text or "").split()).strip()
-        if len(para_clean) < 8:
+        if not para_clean:
             raise ValueError("Select a readable paragraph to unfold.")
 
         # Strictly Spoiler-Free: gather ONLY earlier blocks on this exact page, NEVER later blocks or future pages!
@@ -2061,7 +2797,10 @@ class LibraryStore:
                 )
                 if t.upper() not in stop
             ][:4]
-            gloss = f"Key claim on page {page}: {para_clean[:220]}"
+            story = ch["shelf"] == "fiction_narrative"
+            gloss = para_clean[:220] if story else f"Key claim on page {page}: {para_clean[:220]}"
+            if story:
+                anchors = []
             tr_para = (
                 ""
                 if language_code == "en-IN"
@@ -2103,28 +2842,14 @@ class LibraryStore:
                 final_gloss = gloss_en
                 used_model = "sarvam-105b"
             else:
-                para_en_source = eng_render or para_clean
-                tr_para, tr_gloss = await asyncio.gather(
-                    sarvam.translate_text(
-                        http,
-                        para_en_source,
-                        language_code,
-                        "en-IN",
-                        max_chunks=4,
-                        preserve_terms=preserve,
-                    ),
-                    sarvam.translate_text(
-                        http,
-                        gloss_en,
-                        language_code,
-                        "en-IN",
-                        max_chunks=3,
-                        preserve_terms=preserve,
-                    ),
+                scene = self._translation_context(ch, page)
+                if preceding_text:
+                    scene["before"] = preceding_text[-500:]
+                res = await sarvam.translate_paragraphs(
+                    http, [para_clean, gloss_en], language_code, preserve_terms=preserve, **scene
                 )
-                translated_paragraph = tr_para["translated_text"]
-                final_gloss = tr_gloss["translated_text"]
-                used_model = f"sarvam-105b+{tr_para['model']}"
+                translated_paragraph, final_gloss = res["translations"]
+                used_model = res["model"]
 
         spoken_text = " ".join(part for part in (translated_paragraph, final_gloss) if part).strip()[:470]
         return {
@@ -2140,6 +2865,19 @@ class LibraryStore:
             "language_native": lang_meta["native"],
             "model": used_model,
             "elapsed_ms": int((time.perf_counter() - t0) * 1000),
+        }
+
+    def _translation_context(self, ch: dict[str, Any], page: int) -> dict[str, str]:
+        """This page with the lines before it, and a band of nearby pages that says who everyone is."""
+        band = (page - 1) // 6 * 6
+        with fitz.open(ch["book_path"]) as doc:
+            near = {
+                p: _extract_page_elements(doc[p - 1])[1]
+                for p in range(max(1, band - 1), min(len(doc), band + 8) + 1)
+            }
+        return {
+            "scene": "\n\n".join("\n".join(paras)[:2400] for paras in near.values()),
+            "before": " ".join(near.get(page - 1, [])[-3:])[-500:],
         }
 
     async def translate_chapter(
@@ -2160,6 +2898,27 @@ class LibraryStore:
             md = ref["markdown"]
             plain = re.sub(r"(?m)^###\s+Page\s+\d+\s*$", "", md).strip()
         lang_meta = sv.LANGUAGE_BY_CODE[target_language]
+        paras = [p.strip() for p in re.split(r"\n{2,}", plain) if p.strip()]
+        reviewed = [sv.reviewed_translation(p, target_language) for p in paras]
+        if page is not None and target_language not in ("en-IN", source_language) and paras and (sarvam or all(reviewed)):
+            if all(reviewed):
+                res = {"translations": reviewed, "model": "reviewed", "elapsed_ms": 0}
+            else:
+                async with httpx.AsyncClient(timeout=60.0) as http:
+                    res = await sarvam.translate_paragraphs(
+                        http, paras, target_language, **self._translation_context(self.get_chapter(chapter_id), page)
+                    )
+            return {
+                "chapter_id": chapter_id,
+                "page": page,
+                "target_language": target_language,
+                "language_name": lang_meta["name"],
+                "language_native": lang_meta["native"],
+                "translated_text": "\n\n".join(res["translations"]),
+                "sources": paras,
+                "model": res["model"],
+                "elapsed_ms": res["elapsed_ms"],
+            }
         if target_language == source_language or not plain:
             return {
                 "chapter_id": chapter_id,
@@ -2205,14 +2964,42 @@ class LibraryStore:
         }
 
     async def get_previously_on(
-        self, chapter_id: str, sarvam: sv.SarvamClient | None = None, page: int | None = None
+        self, chapter_id: str, sarvam: sv.SarvamClient | None = None, page: int | None = None,
+        language_code: str = "en-IN",
     ) -> dict[str, Any]:
+        """A short recap of the pages before this one, in the reader's language when a key is set."""
+        recap = await self._recap_in_english(chapter_id, sarvam, page)
+        if not sarvam or language_code == "en-IN" or recap["mode"] == "opening":
+            return recap
+        if language_code not in sv.LANGUAGE_BY_CODE:
+            raise ValueError(f"Unsupported language code: {language_code}")
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as http:
+                ch = self.get_chapter(chapter_id)
+                done = await sarvam.translate_paragraphs(
+                    http, [f"{b['lead']} {b['body']}".strip() for b in recap["beats"]], language_code,
+                    **self._translation_context(ch, page or ch["start_page"]),
+                )
+        except (httpx.HTTPError, sv.SarvamAPIError):
+            return recap
+        beats = [{"lead": "", "body": t} for t in done["translations"]]
+        return {**recap, "beats": beats, "bullets": [b["body"] for b in beats], "language_code": language_code}
+
+    async def _recap_in_english(
+        self, chapter_id: str, sarvam: sv.SarvamClient | None, page: int | None
+    ) -> dict[str, Any]:
+        import tomorrow
+
         ch = self.get_chapter(chapter_id)
         if not ch:
             raise ValueError("Chapter not found.")
         resume = ch["start_page"] if page is None else page
         if not ch["start_page"] <= resume <= ch["end_page"]:
             raise ValueError("Page outside this chapter.")
+        written = tomorrow.written_recap(ch, resume)
+        if written:
+            return {"beats": [{"lead": "", "body": s} for s in written], "bullets": written,
+                    "key_terms": ["Leela", "Babu"], "elapsed_ms": 0, "mode": "written"}
         with self._conn() as con:
             first = con.execute("SELECT MIN(start_page) FROM chapters WHERE book_id = ?", (ch["book_id"],)).fetchone()[0]
             past_notes = [
@@ -2225,10 +3012,12 @@ class LibraryStore:
             ]
         # The model never receives the unread page or later notes.
         with fitz.open(ch["book_path"]) as doc:
-            prior_text = "\n".join(
-                f"[p.{p}] " + " ".join(_extract_page_elements(doc[p - 1])[1])[-1000:]
-                for p in range(max(first, resume - 4), resume)
-            )
+            prior_pages = {
+                p: " ".join(_extract_page_elements(doc[p - 1])[1])
+                # The first page says who and where; the last few say what just happened.
+                for p in sorted({min(first, resume - 1), *range(max(first, resume - 4), resume)}) if p >= first
+            }
+        prior_text = "\n".join(f"[p.{p}] {text[:1600]}" for p, text in prior_pages.items() if text)
         if not prior_text:
             return {"beats": [], "bullets": ["You’re at the beginning of the book."],
                     "key_terms": [], "elapsed_ms": 0, "mode": "opening"}
@@ -2265,18 +3054,18 @@ class LibraryStore:
                     "elapsed_ms": res.get("_elapsed_ms", 0),
                     "mode": "live",
                 }
-        # Clean deterministic offline fallback (structured beats, strip running headers & [p.N] tags)
-        clean_src = self._clean_snippet(re.sub(r"\[p\.\d+\]\s*", "", prior_text), ch["title"])
-        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_src) if len(s.strip()) > 32 and not s.strip().isupper()]
-        beats = []
-        for s in sents[-2:]:
-            words = s.split()
-            lead = " ".join(words[:3]).rstrip(",;:")
-            rest = " ".join(words[3:]) if len(words) > 4 else s
-            body = rest if len(rest) <= 135 else rest[:135].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
-            beats.append({"lead": lead if rest != s else "", "body": body})
+        # Without a model, quote the book: where it began, then the lines just before this page.
+        def sentences(text: str) -> list[str]:
+            parts = re.split(r"(?<=[.!?])\s+", self._clean_snippet(text, ch["title"]))
+            return [p.strip() for p in parts if 32 < len(p.strip()) <= 260 and not p.strip().isupper()]
+
+        pages = list(prior_pages.values())
+        opening, latest = sentences(pages[0])[:1], sentences(pages[-1])[-2:]
+        beats = [{"lead": "Earlier:", "body": s} for s in opening if s not in latest]
+        if latest:
+            beats.append({"lead": "Just before this page:", "body": " ".join(latest)})
         if not beats:
-            beats = [{"lead": "Opening section", "body": f"Starting {ch['title']} (pp. {ch['start_page']}–{ch['end_page']})."}]
+            beats = [{"lead": "", "body": f"Starting {ch['title']} (pp. {ch['start_page']}–{ch['end_page']})."}]
         stop = {"CHAPTER", "SECTION", "PAGE", "PART", "FROM", "WITH", "THAT", "THIS", "THEIR"}
         terms = [
             t
@@ -2526,6 +3315,11 @@ class LibraryStore:
                 )
                 depth = grade["depth_score"]
                 miscon = grade["has_misconception"]
+                if depth >= 1.6 and not miscon and not delta.get("nailed"):
+                    try:  # A good note with no credit is a poor reply, so ask once more.
+                        delta = await sarvam.recall_delta(http, ch["book_title"], ch["title"], tagged, cleaned)
+                    except (httpx.HTTPError, sv.SarvamAPIError):
+                        pass
                 echo_craft_ms = 0
                 if echo_hit and depth >= 1.0:
                     ch_b = self.get_chapter(echo_hit["chapter_id"])
@@ -2572,7 +3366,14 @@ class LibraryStore:
                             echo = None
 
             headline = str(delta.get("headline") or "").strip()
-            nailed = [] if depth < 1.1 else [str(x).strip() for x in (delta.get("nailed") or []) if str(x).strip()][:3]
+            nailed = [] if depth < 1.1 else [str(x).strip() for x in (delta.get("nailed") or []) if str(x).strip()][:6]
+            nailed = rv.only_what_was_said(nailed, cleaned)
+            if depth >= 1.6 and not miscon:
+                nailed = rv.credit(nailed, cleaned, tagged)
+            # A story headline may name only what the reader said.
+            if nailed and (not headline or ch["shelf"] == "fiction_narrative"
+                           and not rv.memory_words(headline) <= rv.memory_words(" ".join(nailed))):
+                headline = "You remembered a lot of this." if len(nailed) > 2 else "You remembered this."
             if depth < 1.1 and headline.lower().startswith("you remembered"):
                 headline = "That note missed this chapter’s main thread."
             elif depth >= 1.6 and not miscon and any(
@@ -2593,6 +3394,9 @@ class LibraryStore:
                 )
                 if not grounded_quote:
                     continue
+                asked = bool(m.get("answers_reader")) and bool(rv.forgotten_part(cleaned))
+                if not asked and rv.already_recalled({"lead": m.get("lead"), "quote": grounded_quote}, cleaned, nailed):
+                    continue
                 missed.append(
                     {
                         "lead": str(m.get("lead") or "").strip(),
@@ -2601,8 +3405,16 @@ class LibraryStore:
                         "page": grounded_pg,
                         "rects": rects,
                         "focus_y": focus_y,
+                        "asked": asked,
                     }
                 )
+            found = None if any(m["asked"] for m in missed) else rv.line_for_forgotten(cleaned, tagged)
+            if found and delta.get("missed") is not None:
+                quote, pg, rects, focus_y = self._ground_quote_and_page(ch, found[1], found[0])
+                if quote and rects:
+                    missed.insert(0, {"lead": "The part you forgot", "point": quote, "quote": quote, "page": pg,
+                                      "rects": rects, "focus_y": focus_y, "asked": True})
+                    del missed[2:]
             takeaway = str(delta.get("one_line_takeaway") or "").strip()
             if not headline:
                 headline = (
@@ -2791,7 +3603,8 @@ class LibraryStore:
                 "verdict_note": "Offline practice can’t verify your answer. Revisit this passage tomorrow.",
             }
         days = max(7, ch["review_interval_days"] * 3) if passed else 1
-        next_at = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=days)
+        now = dt.datetime.now(dt.timezone.utc)
+        next_at = now + dt.timedelta(days=days)
         with self._conn() as con:
             deleted = con.execute(
                 """DELETE FROM transfer_challenges WHERE chapter_id = ? AND token = ?
@@ -2807,6 +3620,16 @@ class LibraryStore:
             )
             con.execute("UPDATE recalls SET next_review_at = ? WHERE id = ?", (next_at.isoformat(), rec["id"]))
             if passed:
+                # source_page is kept only when its passage was verified on that page.
+                con.execute(
+                    """INSERT INTO verified_transfers
+                       (recall_id, book_id, chapter_id, chapter_title, start_page, end_page, source_page,
+                        question, answer, explanation, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (rec["id"], ch["book_id"], chapter_id, ch["title"], ch["start_page"], ch["end_page"],
+                     item["page"] if item.get("quote") else None,
+                     task["prompt"], answer, reflection["verdict_note"], now.isoformat()),
+                )
                 with Path(rec["md_path"]).open("a", encoding="utf-8") as f:
                     f.write(f"\n### Verified Transfer\n\n{task['prompt']}\n\n> {answer}\n\n"
                             f"{reflection['verdict_note']}\n\nNext review: {next_at.date()}\n")

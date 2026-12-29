@@ -23,6 +23,7 @@ image = (
     .add_local_dir(
         ".",
         remote_path="/root/folio",
+        copy=True,
         ignore=[
             ".git",
             ".pytest_cache",
@@ -39,14 +40,18 @@ image = (
             "*.webm",
         ],
     )
+    .run_commands("cd /root/folio && python hosted_shelf.py")
 )
 
 
 @app.function(
     image=image,
     secrets=[modal.Secret.from_name("sarvam-api-key")],
-    memory=512,
-    # Uploads and SQLite sessions are container-local. Route a visit to one instance.
+    memory=1024,
+    # A visit's uploads and SQLite file are container-local, so every visit goes to one warm instance.
+    # The volume holds a copy for the next visit.
+    volumes={"/keep": modal.Volume.from_name("folio-shelves", create_if_missing=True)},
+    min_containers=1,
     max_containers=1,
     scaledown_window=300,
     timeout=120,
@@ -59,6 +64,12 @@ def web():
     os.environ.setdefault("FOLIO_PUBLIC_MODE", "1")
     if "/root/folio" not in sys.path:
         sys.path.insert(0, "/root/folio")
+    from pathlib import Path
+
+    import hosted_shelf
     from app import app as fastapi_app
+
+    os.environ.setdefault("FOLIO_KEEP_DIR", "/keep")
+    hosted_shelf.forget_old(Path("/keep"))
 
     return fastapi_app

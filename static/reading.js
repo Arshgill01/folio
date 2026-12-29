@@ -8,32 +8,103 @@ function persistPageProgress(chapterId, page){
   return progressSave;
 }
 
+function isEpub(book){
+  return /\.epub$/i.test(book.filename || '');
+}
+
+function stylePage(){
+  const shell = $('.shell');
+  if(!shell) return;
+  shell.dataset.face = localValue('face','book');
+  shell.dataset.measure = localValue('measure','normal');
+  shell.dataset.theme = localValue('theme','paper');
+  shell.style.setProperty('--size', Number(localValue('size',20))+'px');
+  shell.style.setProperty('--leading', Number(localValue('leading',1.65)));
+}
+
+// A touch in the margins, moving toward the top edge or tabbing restores the toolbar.
+let hideTools;
+function revealTools(){
+  const shell = $('.shell.focus');
+  if(!shell) return;
+  shell.classList.remove('quiet');
+  clearTimeout(hideTools);
+  hideTools = setTimeout(() => {
+    if(!shell.querySelector('.tool :focus-visible')) shell.classList.add('quiet');
+  }, 2400);
+}
+document.addEventListener('pointermove', e => {
+  if(e.pointerType === 'mouse' && e.clientY < 95) revealTools();
+});
+document.addEventListener('pointerdown', revealTools, {passive:true});
+document.addEventListener('focusin', e => { if(e.target.closest('.tool')) revealTools(); });
+
+function wireReaderTools(r){
+  stylePage();
+  const shell = $('.shell');
+  shell.classList.toggle('focus',!!r.focus);
+  if(r.focus) revealTools();
+  $('#focusMode').onclick = e => {
+    r.focus = !r.focus;
+    shell.classList.toggle('focus',r.focus);
+    e.currentTarget.setAttribute('aria-pressed',String(r.focus));
+    if(r.focus){
+      revealTools();
+      toast('Focus mode · Tap the margin or press F to bring back controls.',2200);
+    }
+  };
+  $('#contents').onclick = () => openContents(r);
+  $('#openNotebook').onclick = () => openNotebook(r.book);
+  $('#listenBook').addEventListener('click', () => interruptPace(r));
+  $('#pauseHere')?.addEventListener('click', () => finishReading(r));
+  const main = $('.reading');
+  if(!r.entered){
+    r.entered = true;
+    main.classList.add('arriving');
+  }
+}
+
 function showAppearance(){
   const r = state.reader;
-  const theme = localValue('theme', 'paper');
+  const choices = (key, label, options, fallback) =>
+    `<div class="type-label">${label}</div><div class="durations" role="group" aria-label="${label}">
+      ${Object.entries(options).map(([value,name]) =>
+        `<button data-${key}="${value}" aria-pressed="${localValue(key,fallback)===value}">${name}</button>`).join('')}</div>`;
   showDialog('Reading settings', `<section class="appearance">
-    <label>Page colour</label>
-    <div class="durations">${['paper','wheat','night'].map(t =>
-      `<button data-theme="${t}" aria-pressed="${theme===t}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div>
+    <div id="typeSample" aria-hidden="true"></div>
+    ${choices('theme','Page colour',{paper:'Paper',wheat:'Wheat',night:'Night'},'paper')}
+    ${choices('face','Typeface',{book:'Book',classic:'Classic',sans:'Sans'},'book')}
+    ${choices('measure','Line length',{narrow:'Short',normal:'Regular',wide:'Long'},'normal')}
     <label>Text size <input id="textSize" type="range" min="16" max="30" value="${Number(localValue('size',20))}"></label>
     <label>Line spacing <input id="lineSpacing" type="range" min="1.35" max="2.1" step=".05" value="${Number(localValue('leading',1.65))}"></label>
-    <p>Text settings apply in clean text. Switch back to the PDF for figures and original formatting.</p>
+    <p>Changing the type opens clean text. Switch to page layout for figures and original formatting.</p>
     <div class="actions"><button id="applyType" class="primary">Done</button></div>
   </section>`);
-  const choices = dialog.querySelectorAll('[data-theme]');
-  choices.forEach(btn => btn.onclick = () => {
-    choices.forEach(b => b.setAttribute('aria-pressed', b === btn));
-    keepLocal('theme', btn.dataset.theme);
-    render();
-  });
+  const sample = $('#typeSample');
+  sample.textContent = r.pageBlocks[r.page]?.blocks[0]?.text || cleanChapterTitle(r.chapter.title);
+  const preview = () => {
+    const shell = $('.shell');
+    for(const key of ['face','measure','theme']) sample.dataset[key] = shell.dataset[key];
+    for(const prop of ['--size','--leading']) sample.style.setProperty(prop, shell.style.getPropertyValue(prop));
+  };
+  const update = text => {
+    if(text && !r.clean) $('#toggleCleanBtn').click();
+    stylePage(); preview();
+  };
+  for(const key of ['theme','face','measure']){
+    const buttons = dialog.querySelectorAll('[data-'+key+']');
+    buttons.forEach(btn => btn.onclick = () => {
+      buttons.forEach(b => b.setAttribute('aria-pressed', b === btn));
+      keepLocal(key, btn.dataset[key]);
+      update(key !== 'theme');
+    });
+  }
   $('#textSize').oninput = $('#lineSpacing').oninput = () => {
     keepLocal('size', Number($('#textSize').value));
     keepLocal('leading', Number($('#lineSpacing').value));
-    r.clean = true;
-    render();
-    fetchReflow();
-    if(state.readLang !== 'en-IN') fetchPageTranslation(r.page, state.readLang);
+    update(true);
   };
+  preview();
   $('#applyType').onclick = () => dialog.close();
 }
 
@@ -95,53 +166,96 @@ async function finishReading(r){
     }
     if(state.reader !== r || state.view !== 'reader') return;
     stopRecapAudio();
+    endSitting(r, true);
     const book = state.lib.books.find(b => b.id === r.book.id);
     const next = end ? r.book.chapters.find(c => c.id === book.next_chapter_id) : r.chapter;
-    const title = !next ? 'Book finished' : end ? 'Chapter finished' : 'A good place to pause';
-    const label = !next ? 'Choose another book' : end ? 'Next chapter' : 'Keep reading';
-    const status = !next ? 'You finished all ' + book.chapter_count + ' chapters.' :
-      end ? 'Up next · ' + cleanChapterTitle(next.title) : 'Next time, start on page ' + (r.page + 1) + '.';
+    if(!next) return await finale(r, book);
+    const title = end ? 'Chapter finished' : 'A good place to pause';
+    const label = end ? 'Next chapter' : 'Keep reading';
+    const status = end ? 'Up next · ' + cleanChapterTitle(next.title) : 'Next time, start on page ' + (r.page + 1) + '.';
     showDialog(title, `<div id="readingEnd">
       <p>${esc(book.title)} · ${book.completed_chapters} of ${book.chapter_count} chapters</p>
-      <div class="chapter-line"><i style="width:${100*book.completed_chapters/book.chapter_count}%"></i></div>
+      <div class="chapter-line" style="--n:${book.chapter_count}"><i style="width:${100*book.completed_chapters/book.chapter_count}%"></i></div>
       <h3>${esc(status)}</h3>
       <div class="end-links">
         <button class="primary" id="nextChapter">${label} ${icon('arrow')}</button>
         <button class="link" id="endRecall">What stayed with you?</button>
       </div>
       <div class="dialog-foot">
-        ${next ? '<button id="planNext">Plan the next read</button>' : ''}
+        <button id="planNext">Plan the next read</button>
+        <button id="endEdition">Notebook</button>
         <button id="finishedHome">Back to library</button>
         ${end ? '<button id="undoFinish">Undo finish</button>' : ''}
       </div></div>`);
+    $('#endEdition').onclick = () => openNotebook(book);
+    tomorrowEnd(r, book);
     $('#nextChapter').onclick = () => {
       dialog.close();
-      if(!next) goHome();
-      else openChapter(book.id, next.id, end ? null : r.page + 1);
+      openChapter(book.id, next.id, end ? null : r.page + 1);
     };
     $('#endRecall').onclick = () => { dialog.close(); $('#openRecallBtn').click(); };
     $('#finishedHome').onclick = () => { dialog.close(); goHome(); };
-    if(next) $('#planNext').onclick = () => openPlanner(book);
-    if(end) $('#undoFinish').onclick = async () => {
-      try{
-        state.lib = await api('/api/chapters/' + r.chapter.id + '/reopen', {method:'POST'});
-        rememberSample(r.chapter.id, {done:false,page:r.page});
-        r.chapter.completed_at = null;
-        dialog.close();
-        render();
-      } catch(err){ $('#readingEnd p').textContent = err.message; }
-    };
+    $('#planNext').onclick = () => openPlanner(book, suggestedMinutes(book));
+    if(end) $('#undoFinish').onclick = () => undoFinish(r).catch(err => { $('#readingEnd p').textContent = err.message; });
   } catch(err){ toast(err.message); }
   finally { r.saving = false; }
+}
+
+async function undoFinish(r){
+  state.lib = await api('/api/chapters/' + r.chapter.id + '/reopen', {method:'POST'});
+  rememberSample(r.chapter.id, {done:false,page:r.page});
+  r.chapter.completed_at = null;
+  dialog.close();
+  render();
+}
+
+// The last page. The book closes, every page edge is lit, and what the reader kept comes with it.
+async function finale(r, book){
+  const ed = await api('/api/books/' + book.id + '/edition');
+  if(state.reader !== r || state.view !== 'reader') return;
+  const line = k => `<li><q>${esc(k.text)}</q><small>${k.note ? esc(k.note) + ' · ' : ''}p. ${k.page}</small></li>`;
+  const said = k => `<li class="said"><p>${esc(k.text)}</p><small>What stayed with you · ${esc(k.page)}</small></li>`;
+  const mark = state.lib.books.find(b => b.id === book.id)?.bookmark;
+  const lines = ed.kept.filter(k => k.kind === 'line'), words = ed.kept.filter(k => k.kind === 'said');
+  if(mark?.passage && !lines.some(k => k.text.includes(mark.passage) || mark.passage.includes(k.text)))
+    lines.unshift({text:mark.passage, page:mark.page, note:''});
+  const carried = ed.carried.filter(c => c.answer).sort((a,b) => b.forgot - a.forgot).slice(0,2).map(c => `<li class="said"><p>${esc(c.question)}</p>
+    <small>${c.forgot ? 'You’d forgotten. “' + esc(c.quote) + '”' : 'You said: ' + esc(c.answer)} · p. ${c.page}</small></li>`).join('');
+  const kept = lines.slice(0,3).map(line).join('') + carried + words.slice(-2).map(said).join('');
+  const left = unfinishedBooks(state.lib).length;
+  showDialog('Finished', `<div id="readingEnd" class="finale">
+    ${jacket(book, book.pages, 1, book.pages)}
+    <div>
+      <p class="finale-date">${esc(ed.finished_on)}</p>
+      <h1>You finished<br><em>${esc(book.title)}</em></h1>
+      ${kept ? `<h2>What you kept</h2><ul>${kept}</ul>` : '<p class="finale-none">What’s the one thing you’d tell a friend about it? Say it now and it goes in your edition.</p>'}
+      <div class="end-links">
+        <button class="primary" id="${kept ? 'takeEdition' : 'endRecall'}">${kept ? 'Keep your edition' : 'What stayed with you?'} ${icon('arrow')}</button>
+        <button class="link" id="${kept ? 'endRecall' : 'takeEdition'}">${kept ? 'Add what stayed with you' : 'Keep your edition'}</button>
+      </div>
+      <div class="dialog-foot">
+        <button id="endEdition">Notebook</button>
+        <button id="nextChapter">${left ? left + ' still unfinished' : 'Back to library'}</button>
+        <button id="undoFinish">Undo finish</button>
+      </div>
+    </div></div>`);
+  dialog.classList.add('is-finale');
+  dialog.addEventListener('close', () => dialog.classList.remove('is-finale'), {once:true});
+  dress(book, dialog);
+  $('#takeEdition').onclick = () => { location.href = '/api/books/' + book.id + '/edition.pdf'; };
+  $('#endEdition').onclick = () => { dialog.classList.remove('is-finale'); openNotebook(book); };
+  $('#endRecall').onclick = () => { dialog.close(); $('#openRecallBtn').click(); };
+  $('#nextChapter').onclick = () => { dialog.close(); goHome(); };
+  $('#undoFinish').onclick = () => undoFinish(r).catch(err => toast(err.message));
 }
 
 async function uploadSelection(event){
   const files = [...event.target.files];
   if(!files.length) return;
   event.target.value = '';
-  showDialog('Sort these PDFs', `<p>${files.length} selected. ${state.publicMode ? 'Files go to the temporary demo server. Use non-sensitive PDFs only.' : 'Copies stay in your local Folio library.'} ${state.lib.live_api_configured || state.publicMode ? 'Sarvam receives filenames and excerpts for sorting and chapter detection.' : 'Sorting is offline.'}</p>
+  showDialog('Add to your library', `<p>${files.length} selected. ${state.publicMode ? 'They go to the demo server, which deletes them seven days after your last visit. Use non-sensitive PDFs or DRM-free EPUBs only.' : 'Copies stay in your local Folio library.'} ${state.lib.live_api_configured || state.publicMode ? 'Sarvam receives filenames and excerpts for sorting and chapter detection.' : 'Sorting is offline.'}</p>
     <div id="uploadRows">${files.map(f => `<div class="audit-row"><div><strong>${esc(f.name)}</strong><small>${(f.size/1048576).toFixed(1)} MB</small></div></div>`).join('')}</div>
-    <div class="dialog-foot"><span role="status" id="uploadStatus">15 MB per file</span><button class="primary" id="sortFiles">Sort PDFs</button></div>`);
+    <div class="dialog-foot"><span role="status" id="uploadStatus">15 MB per file</span><button class="primary" id="sortFiles">Sort files</button></div>`);
   const panel = $('#uploadRows'), status = $('#uploadStatus'), start = $('#sortFiles');
   start.onclick = async () => {
     start.disabled = true;
@@ -189,7 +303,7 @@ async function uploadSelection(event){
   };
 }
 
-// Restore the sample shelf after a temporary demo server goes to sleep.
+// Restore the sample shelf after the demo server loses it.
 // Only page coordinates are saved. Uploaded PDFs and personal notes stay out.
 function rememberSample(id, values){
   if(!state.publicMode) return;

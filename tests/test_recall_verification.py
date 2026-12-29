@@ -256,7 +256,7 @@ def test_no_leakage_in_offline_live_and_transfer(tmp_path: Path):
     live_res = asyncio.run(
         store.evaluate_recall(
             ch["id"],
-            f"Calibrated {term18} sensors prevent drift across long horizons.",
+            f"The {term18} readings needed something done to them first.",
             sarvam=stub,
             start_page=16,
             end_page=19,

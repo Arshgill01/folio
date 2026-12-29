@@ -565,6 +565,89 @@ def extract_content_tokens(text: str) -> set[str]:
     return long_words | acronyms
 
 
+_MEMORY_STOP = set(
+    "the and was were are but for from with that this then than they them their she her his him has had have "
+    "not one what when where which who whom why how did does into onto out about there here been its our your you "
+    "can could would will just very some something someone remember remembered recall forgot forget forgotten "
+    "know knew think thought really".split()
+)
+_FORGOT_RE = re.compile(
+    r"(?:\bforg[eo]t(?:ten)?\b|\b(?:do|did|could|can)(?: not|n['’]?t)\s+(?:remember|recall)\b|\bcan(?:not|['’]t)\s+(?:remember|recall)\b"
+    r"|\bnot sure\b|\bno idea\b|याद नहीं|भूल)[^.!\n।]*|[^.!?\n।]*\?",
+    re.I,
+)
+
+
+def memory_words(text: str) -> set[str]:
+    """Words of three letters or more, lightly stemmed, for comparing a memory with a line."""
+    out = set()
+    for w in re.findall(r"[^\W\d_]{3,}", (text or "").casefold()):
+        if w not in _MEMORY_STOP:
+            out.add(re.sub(r"(?:ing|ed|es|s)$", "", w) if len(w) > 4 else w)
+    return out
+
+
+def forgotten_part(recall: str) -> str:
+    """What the reader says they forgot or asks about, or an empty string."""
+    return " ".join(m.group(0).strip() for m in _FORGOT_RE.finditer(recall or "")).strip()
+
+
+def already_recalled(item: dict[str, Any], recall: str, nailed: list[str]) -> bool:
+    """True when a line offered for revisiting is something the reader has just told us."""
+    said = memory_words(_FORGOT_RE.sub(" ", recall or "")) | memory_words(" ".join(nailed))
+    lead, line = memory_words(item.get("lead") or ""), memory_words(item.get("quote") or "")
+    return bool(lead and lead <= said) or bool(line and len(line & said) / len(line) >= 0.6)
+
+
+def only_what_was_said(nailed: list[str], recall: str) -> list[str]:
+    """Drop praise for details the reader never gave. A note in another script cannot be checked word by word."""
+    if re.search(r"[\u0900-\u0dff\u0600-\u06ff]", recall or ""):
+        return nailed
+    said = memory_words(_FORGOT_RE.sub(" ", recall or ""))
+    return [n for n in nailed if len(memory_words(n) & said) * 2 > len(memory_words(n))]
+
+
+def supported_sentences(recall: str, tagged: str) -> list[str]:
+    """The reader's own sentences that one line of the source plainly supports. Used where the model gives no credit."""
+    negated = re.compile(r"\b(?:not|never|no|nobody|nothing|without)\b|n['’]t\b", re.I)
+    lines = [(s, memory_words(s)) for body in re.findall(r"\[Page\s+\d+\]\s*([^\n]+)", tagged) for s in _split_sentences(body)]
+    out = []
+    for part in re.split(r"(?<=[.!?।])\s+|\s*;\s*|,?\s+and\s+(?=the |he |she |they |[A-Z])", _FORGOT_RE.sub(" ", recall or "")):
+        words = memory_words(part)
+        if len(words) >= 2 and any(
+            len(words & w) / len(words) >= 0.6 and bool(negated.search(part)) == bool(negated.search(s)) for s, w in lines
+        ):
+            out.append(part.strip(" .,"))
+    return out[:6]
+
+
+def credit(nailed: list[str], recall: str, tagged: str) -> list[str]:
+    """Every supported detail the reader gave: the model's list, then any sentence of theirs it passed over."""
+    out = list(nailed)
+    for sentence in supported_sentences(recall, tagged):
+        words = memory_words(sentence)
+        if len(words & memory_words(" ".join(out))) * 2 < len(words):
+            out.append(sentence)
+    return out[:6]
+
+
+def line_for_forgotten(recall: str, tagged: str) -> tuple[int, str] | None:
+    """The line that best matches what the reader says they forgot."""
+    wanted = memory_words(forgotten_part(recall))
+    if not wanted:
+        return None
+    lines = [
+        (int(p), sent, memory_words(sent))
+        for p, body in re.findall(r"\[Page\s+(\d+)\]\s*([^\n]+)", tagged)
+        for sent in _split_sentences(body)
+        if "…" not in sent
+    ]
+    # A rare word such as "bag" counts for more than a name on every line.
+    weight = {w: 1 / n for w in wanted if (n := sum(w in words for _, _, words in lines))}
+    best = max(lines, key=lambda x: sum(weight.get(w, 0) for w in x[2]), default=None)
+    return (best[0], best[1]) if best and wanted & best[2] else None
+
+
 def _has_cross_script(recall_text: str, source_text: str) -> bool:
     """Return True when recall and source use different scripts (e.g. Devanagari vs Latin)."""
     non_latin = r"[\u0900-\u0dff\u0600-\u06ff\u0400-\u04ff\u3040-\u30ff\u4e00-\u9fff]"
@@ -603,6 +686,20 @@ def evaluate_recall_offline(
         headline = "Compare your note against the passage — offline check cannot verify accuracy."
         nailed = []
 
+    found = line_for_forgotten(cleaned, tagged)
+    if found:
+        gq, gp, grects, gfy = ground_fn(chapter, found[1], found[0])
+        if gq:
+            return {
+                "depth_score": depth,
+                "has_misconception": miscon,
+                "headline": "Here is the closest line to what you forgot.",
+                "nailed": nailed,
+                "missed": [{"lead": "The part you forgot", "point": gq, "quote": gq, "page": gp,
+                            "rects": grects, "focus_y": gfy, "asked": True}],
+                "overlap": overlap,
+            }
+
     # Select one complete verbatim sentence strictly from the bounded [start_page..end_page] excerpt
     candidates: list[tuple[int, int, str]] = []
     for p_str, body in re.findall(r"\[Page\s+(\d+)\]\s*([^\n]+)", tagged):
@@ -628,6 +725,8 @@ def evaluate_recall_offline(
     candidates.sort(key=lambda item: (item[0], item[1]))
     missed: list[dict[str, Any]] = []
     for _, pno, sent in candidates:
+        if already_recalled({"quote": sent}, cleaned, []):
+            continue
         gq, gp, grects, gfy = ground_fn(chapter, sent, pno)
         if gq:
             missed.append(

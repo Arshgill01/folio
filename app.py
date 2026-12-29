@@ -1,16 +1,17 @@
-"""FastAPI server for Folio — turn forgotten local PDFs into finishable chapters and remembered ideas."""
+"""FastAPI server for Folio — turn forgotten books into finishable chapters and remembered ideas."""
 from __future__ import annotations
 
 import json
 import os
 import re
 import secrets
+import threading
 import time
 from collections import defaultdict
 from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -18,6 +19,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
+import book_find
+import edition
+import hosted_shelf
+import tomorrow
 import library as lib_mod
 import make_demo_library
 import sarvam as sv
@@ -37,6 +42,9 @@ class LibraryResponse(JSONResponse):
 
 app = FastAPI(title="Folio", version="1.1.0", default_response_class=LibraryResponse)
 
+app.include_router(book_find.router)
+app.include_router(edition.router)
+app.include_router(tomorrow.router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 _store: lib_mod.LibraryStore | None = None
@@ -53,26 +61,36 @@ async def visitor_session(request: Request, call_next):
     try:
         response = await call_next(request)
         response.headers["Cache-Control"] = "private, no-store"
-        if cookie != sid:
-            response.set_cookie("folio_sid", sid, httponly=True, samesite="lax", secure=request.url.scheme == "https")
+        # Renewed on every visit, so closing the browser does not lose the shelf.
+        response.set_cookie("folio_sid", sid, max_age=hosted_shelf.KEEP_DAYS * 86400, httponly=True, samesite="lax", secure=request.url.scheme == "https")
+        if request.method != "GET" and response.status_code < 400:
+            store = get_store()
+            hosted_shelf.keep(sid, store.data_dir, store.memory_dir)
         return response
     finally:
         _visitor.reset(token)
 
 
+_opening = threading.Lock()
+
+
 @lru_cache(maxsize=32)
 def _visitor_store(data: Path, memory: Path, sid: str) -> lib_mod.LibraryStore:
-    return lib_mod.LibraryStore(data / "sessions" / sid, memory / "sessions" / sid)
+    hosted_shelf.restore(sid, data / "sessions" / sid, memory / "sessions" / sid)
+    store = lib_mod.LibraryStore(data / "sessions" / sid, memory / "sessions" / sid)
+    hosted_shelf.install_seed(store)  # A page left open across a server restart still finds its sample books.
+    return store
 
 
 def get_store() -> lib_mod.LibraryStore:
     global _store
     if _is_public_mode():
-        return _visitor_store(
-            Path(os.environ.get("FOLIO_DATA_DIR", Path.home() / ".folio")),
-            Path(os.environ.get("FOLIO_MEMORY_DIR", Path.home() / "ReadingMemory")),
-            _visitor.get(),
-        )
+        with _opening:
+            return _visitor_store(
+                Path(os.environ.get("FOLIO_DATA_DIR", Path.home() / ".folio")),
+                Path(os.environ.get("FOLIO_MEMORY_DIR", Path.home() / "ReadingMemory")),
+                _visitor.get(),
+            )
     if _store is None:
         _store = lib_mod.LibraryStore()
     return _store
@@ -87,11 +105,16 @@ def _is_public_mode() -> bool:
     return os.environ.get("FOLIO_PUBLIC_MODE", "").strip().lower() in ("1", "true", "yes")
 
 
-def _check_rate_limit(request: Request, max_per_hour: int = 80) -> None:
+def _check_rate_limit(request: Request, max_per_hour: int = 300) -> None:
     """Gentle per-IP throttle only on hosted public deployments to protect API credits."""
     if not _is_public_mode():
         return
     ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "unknown")).split(",")[0].strip()
+    # Sentence narration and page turns must not exhaust the allowance for memory checks.
+    if request.url.path == "/api/speak":
+        ip, max_per_hour = "speech:" + ip, 900
+    elif request.url.path.endswith(("/blocks", "/text")):
+        ip, max_per_hour = "reader:" + ip, 1500
     now = time.time()
     recent = [t for t in _rate_hits[ip] if now - t < 3600]
     if len(recent) >= max_per_hour:
@@ -124,6 +147,7 @@ class RecommendRequest(BaseModel):
     intent: str
     max_minutes: int | None = Field(None, ge=1, le=1440)
     wpm: int = Field(220, ge=80, le=600)
+    shelf_paces: dict[str, Annotated[int, Field(ge=80, le=500)]] = Field(default_factory=dict, max_length=16)
 
 
 class OverrideRequest(BaseModel):
@@ -202,7 +226,7 @@ async def list_languages() -> dict[str, Any]:
 @app.get("/api/library")
 async def get_library() -> dict[str, Any]:
     store = get_store()
-    if store.count_books() == 0:
+    if store.count_books() == 0 and not (_is_public_mode() and hosted_shelf.install_seed(store)):
         demo_dir = make_demo_library.ensure_demo_library()
         # Reuse the shared demo PDFs without paying for live triage on every visitor's first load.
         await store.scan_folders(
@@ -216,6 +240,7 @@ def _shelf_response(state: dict[str, Any]) -> dict[str, Any]:
     state["live_api_configured"] = bool(os.environ.get("SARVAM_API_KEY", "").strip())
     state["public_mode"] = _is_public_mode()
     state["languages"] = sv.SUPPORTED_LANGUAGES
+    tomorrow.decorate(get_store(), state)
     return state
 
 
@@ -231,7 +256,7 @@ async def scan_folders(req: ScanRequest, request: Request) -> dict[str, Any]:
         min_pages = max(8, req.min_pages)
     else:
         if _is_public_mode():
-            raise HTTPException(status_code=400, detail="Upload a PDF directly in the browser on the hosted demo, or run locally to scan disk folders.")
+            raise HTTPException(status_code=400, detail="Upload a PDF or EPUB directly in the browser on the hosted demo, or run locally to scan disk folders.")
         folders = [Path(p).expanduser() for p in req.folders if p.strip()]
         min_pages = max(4, req.min_pages)
 
@@ -324,7 +349,7 @@ async def recommend(req: RecommendRequest, request: Request) -> dict[str, Any]:
     if len(intent) < 2:
         raise HTTPException(status_code=400, detail="Enter a mood, topic, or time budget.")
     try:
-        return await get_store().recommend_chapters(intent, sarvam=get_sarvam(), max_minutes=req.max_minutes, wpm=req.wpm)
+        return await get_store().recommend_chapters(intent, sarvam=get_sarvam(), max_minutes=req.max_minutes, wpm=req.wpm, shelf_paces=req.shelf_paces)
     except sv.SarvamAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -387,6 +412,10 @@ async def page_text(chapter_id: str, page: int, request: Request) -> dict[str, A
     _check_rate_limit(request)
     try:
         text = await get_store().get_page_clean_text(chapter_id, page, sarvam=get_sarvam())
+        chapter = get_store().get_chapter(chapter_id)
+        anchors = lib_mod.cached_ocr_blocks(chapter, page)
+        if anchors and "\n\n".join(a["text"] for a in anchors) == text:
+            return {"page": page, "text": text, "ocr_blocks": anchors}
         return {"page": page, "text": text}
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -459,10 +488,14 @@ async def chapter_translate(chapter_id: str, req: TranslateRequest, request: Req
 
 
 @app.post("/api/chapters/{chapter_id}/recap")
-async def chapter_recap(chapter_id: str, request: Request, page: int | None = None) -> dict[str, Any]:
+async def chapter_recap(
+    chapter_id: str, request: Request, page: int | None = None, language_code: str = "en-IN"
+) -> dict[str, Any]:
     _check_rate_limit(request)
     try:
-        return await get_store().get_previously_on(chapter_id, sarvam=get_sarvam(), page=page)
+        return await get_store().get_previously_on(
+            chapter_id, sarvam=get_sarvam(), page=page, language_code=language_code
+        )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except sv.SarvamAPIError as exc:

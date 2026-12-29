@@ -1,0 +1,296 @@
+/* Tomorrow's Bookmark — restrained editorial styling for shelf, reading-end dialog, and return visit */
+
+/* Shelf Hero Slot (harmonizes with .shelf-memory in reading.css) */
+.tm-shelf{
+  display:block;
+  max-width:min(48vw,580px);
+  margin-top:16px;
+  padding:2px 0 2px 13px;
+  border-left:2px solid var(--rust);
+  text-align:left;
+  min-width:0;
+}
+.shelf-memory + .tm-shelf{margin-top:13px}
+.tm-shelf-q{
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+  font:18.5px/1.38 var(--serif);
+  letter-spacing:-.015em;
+  color:var(--ink);
+}
+.tm-shelf:hover .tm-shelf-q{color:var(--rust)}
+.tm-shelf-meta{
+  display:block;
+  margin-top:3px;
+  font-size:12.5px;
+  line-height:1.4;
+  color:var(--rust);
+  font-weight:500;
+  overflow-wrap:anywhere;
+}
+.tm-shelf-ans{
+  display:block;
+  margin-top:3px;
+  font-size:13px;
+  line-height:1.4;
+  color:var(--muted);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+
+/* Reading-End Dialog Section (#readingEnd) */
+.tm-end{
+  margin-top:18px;
+  padding-top:15px;
+  border-top:1px solid var(--line);
+  text-align:left;
+  min-width:0;
+}
+.tm-head{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.tm-eyebrow{
+  font-size:11px;
+  font-weight:600;
+  letter-spacing:.115em;
+  text-transform:uppercase;
+  color:var(--rust);
+}
+.tm-pages{
+  font-size:12.5px;
+  color:var(--muted);
+  white-space:nowrap;
+}
+.tm-end-q{
+  margin:9px 0 0;
+  font:19px/1.4 var(--serif);
+  letter-spacing:-.015em;
+  color:var(--ink);
+  overflow-wrap:anywhere;
+}
+.tm-end-note{
+  margin:7px 0 0;
+  font-size:13.5px;
+  line-height:1.45;
+  color:var(--muted);
+  overflow-wrap:anywhere;
+}
+.tm-end-current{
+  margin:8px 0 0;
+  font-size:13px;
+  line-height:1.45;
+  color:var(--muted);
+  overflow-wrap:anywhere;
+}
+.tm-end-current em{
+  font:italic 14.5px/1.4 var(--serif);
+  color:var(--ink);
+}
+.tm-actions{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:4px 16px;
+  margin-top:10px;
+}
+.tm-actions button{
+  min-height:36px;
+  font-size:13.5px;
+}
+.tm-save-btn{
+  color:var(--rust);
+  font-weight:600;
+}
+.tm-save-btn:hover{color:var(--green)}
+.tm-muted-btn{color:var(--muted)}
+
+/* Shared Inline Editor / Memory Answer Textarea */
+.tm-field{
+  display:block;
+  width:100%;
+  margin-top:10px;
+  padding:10px 12px;
+  background:#fffefa;
+  border:1px solid var(--line);
+  border-radius:7px;
+  font:16px/1.45 var(--serif);
+  color:var(--ink);
+  resize:vertical;
+  min-height:66px;
+  max-height:180px;
+  outline:none;
+}
+.tm-field:focus{
+  border-color:var(--green);
+  box-shadow:0 0 0 3px #173f3414;
+}
+.tm-field::placeholder{
+  color:#727e76;
+  font-style:italic;
+}
+.tm-status{
+  margin:6px 0 0;
+  font-size:12.5px;
+  line-height:1.4;
+  color:var(--rust);
+  min-height:0;
+}
+.tm-status:empty{display:none}
+.tm-status.ok{color:var(--green)}
+
+/* Return-Visit Dialog (#tomorrowDialog) */
+#tomorrowDialog{
+  text-align:left;
+  min-width:0;
+}
+#tomorrowDialog .tm-meta-line{
+  margin-top:6px;
+  font-size:13px;
+  line-height:1.45;
+  color:var(--muted);
+  overflow-wrap:anywhere;
+}
+#tomorrowDialog .tm-question{
+  margin:14px 0 0;
+  padding:0 0 0 14px;
+  border-left:2px solid var(--rust);
+  font:22px/1.38 var(--serif);
+  letter-spacing:-.018em;
+  color:var(--ink);
+  overflow-wrap:anywhere;
+}
+#tomorrowDialog .tm-label{
+  display:block;
+  margin-top:16px;
+  font-size:13px;
+  font-weight:500;
+  color:var(--muted);
+}
+#tomorrowDialog .tm-peek{
+  margin-top:14px;
+  padding:10px 12px;
+  background:#f3f1e7;
+  border-radius:7px;
+  font-size:13px;
+  color:var(--muted);
+}
+#tomorrowDialog .tm-peek summary{
+  cursor:pointer;
+  font-weight:500;
+  color:var(--ink);
+  list-style:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+#tomorrowDialog .tm-peek summary::-webkit-details-marker{display:none}
+#tomorrowDialog .tm-peek summary::after{
+  content:"+";
+  color:var(--rust);
+  font-weight:600;
+}
+#tomorrowDialog .tm-peek[open] summary::after{content:"−"}
+#tomorrowDialog .tm-peek blockquote{
+  margin:9px 0 0;
+  font:italic 15.5px/1.48 var(--serif);
+  color:var(--ink);
+  overflow-wrap:anywhere;
+}
+#tomorrowDialog .end-links{
+  margin-top:16px;
+  gap:8px 14px;
+  align-items:center;
+}
+#tomorrowDialog .dialog-foot{
+  margin-top:16px;
+  padding-top:12px;
+  justify-content:flex-start;
+  gap:8px 18px;
+}
+#tomorrowDialog .dialog-foot button{
+  min-height:36px;
+  font-size:13px;
+  color:var(--muted);
+}
+#tomorrowDialog .dialog-foot button:hover{color:var(--rust)}
+
+/* Mobile & Short Viewports */
+@media(max-width:680px){
+  .hero .tm-shelf{
+    max-width:100%;
+    margin-top:13px;
+    padding-left:11px;
+  }
+  .tm-shelf-q{font-size:17px;line-height:1.36}
+  .tm-shelf-meta{font-size:12px}
+  .tm-end{margin-top:14px;padding-top:12px}
+  .tm-end-q{font-size:17px;line-height:1.36}
+  .tm-actions{gap:4px 12px}
+  .tm-actions button{font-size:13px}
+  #tomorrowDialog .tm-question{font-size:19px;line-height:1.36;padding-left:11px}
+  #tomorrowDialog .end-links{gap:6px 12px}
+  #tomorrowDialog .end-links button{font-size:13px}
+  .tm-field{font-size:16px;min-height:60px}
+}
+@media(max-width:380px),(max-height:720px){
+  dialog:has(#readingEnd),dialog:has(#tomorrowDialog){
+    padding:18px;
+    max-height:94dvh;
+  }
+  .tm-end{margin-top:12px;padding-top:10px}
+  .tm-end-q{font-size:16px;margin-top:6px}
+  .tm-actions{margin-top:6px}
+  #tomorrowDialog .tm-question{font-size:18px;margin-top:10px}
+  #tomorrowDialog .tm-label{margin-top:12px}
+  #tomorrowDialog .tm-peek{margin-top:10px;padding:8px 10px}
+  #tomorrowDialog .end-links{margin-top:12px}
+  #tomorrowDialog .dialog-foot{margin-top:12px;padding-top:10px}
+}
+
+/* Bound theme: question first, then the line it came from */
+.tm-shelf{border-left:0;padding-left:0}
+.tm-shelf-q,.tm-shelf:hover .tm-shelf-q{-webkit-line-clamp:3;font:27px/1.3 var(--serif);color:inherit}
+.hero .tm-shelf-ans{font-size:16px;color:var(--on-soft)}
+.hero .tm-shelf-meta{font-size:15px;color:var(--on-soft);margin-top:8px}
+.tm-eyebrow{font-size:15px;letter-spacing:0;text-transform:none;color:var(--ink)}
+.tm-pages,.tm-end-note,.tm-actions button,.tm-status{font-size:15px}
+.tm-end-q{font-size:24px;line-height:1.3}
+.tm-actions button{min-height:44px}
+.tm-field{background:#fff;border-radius:3px;font:19px/1.45 var(--text)}
+#tomorrowDialog .tm-meta-line{font-size:16px;margin:0}
+#tomorrowDialog .tm-question{margin:10px 0 18px;padding:0;border:0;font:30px/1.24 var(--serif);text-wrap:balance}
+#tomorrowDialog .end-links button{font-size:16px;min-height:48px}
+.tm-said{font:italic 24px/1.36 var(--serif);margin:12px 0 0}
+.tm-line{margin-top:20px}
+.tm-line small{font-size:15px;color:var(--muted)}
+.tm-line p{font:21px/1.6 var(--text);margin:6px 0 0}
+.tm-line mark{color:inherit;background:color-mix(in srgb,var(--place) 58%,transparent);padding:.08em 0;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.keep-hint{color:var(--on-soft);font-size:16px;margin:-14px 0 18px}
+.nailed{list-style:none;margin:0 0 32px;padding:0;font:19px/1.5 var(--text)}
+.nailed li{padding:5px 0}
+#allNotes section{margin-top:28px}
+#allNotes h3{font:400 24px/1.2 var(--serif);margin:0 0 4px}
+.note-row{display:block;width:100%;text-align:left;padding:14px 0;border-bottom:1px solid var(--line);min-width:0;white-space:normal}
+.note-row q,.note-row .said,.note-row strong{display:block;font:400 19px/1.45 var(--text);overflow-wrap:anywhere}
+.note-row span{display:block;font-size:16px;margin-top:4px}
+.note-row strong+span+q{margin-top:6px}
+.note-row small{display:block;color:var(--muted);font-size:14px;margin-top:6px}
+.note-books{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:20px}
+@media(max-width:680px){
+  .hero .tm-shelf{padding:0;margin-top:26px}
+  .tm-shelf-q{font-size:25px}
+  .tm-end-q{font-size:21px}
+  #tomorrowDialog .tm-question{font-size:26px;padding:0}
+  .tm-line p{font-size:19px}
+  .keep-hint{margin-top:-8px}
+}
+.note-row q.bare{quotes:none}

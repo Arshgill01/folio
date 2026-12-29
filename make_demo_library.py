@@ -1,13 +1,16 @@
-"""Build a copyright-clean demo folder with varied print-edition covers, multi-chapter books, 1 zero-text scan, 3 decoys, and 1 duplicate."""
+"""Build a demo folder: George Long's public-domain Meditations, original Folio samples, a zero-text scan, 3 decoys and 1 duplicate."""
 from __future__ import annotations
 
+import html
 import io
+import re
 from pathlib import Path
 
 import pymupdf as fitz
 from PIL import Image
 
 DEMO_DIR = Path(__file__).resolve().parent / "demo_library"
+MEDITATIONS_TEXT = Path(__file__).resolve().parent / "samples" / "meditations_long_1889.txt"
 
 
 def _add_print_cover(doc: fitz.Document, style: str, title: str, subtitle: str, author: str) -> None:
@@ -70,7 +73,7 @@ def _add_print_cover(doc: fitz.Document, style: str, title: str, subtitle: str, 
         page.insert_textbox(fitz.Rect(64, 96, 531, 175), author.upper(), fontsize=16, fontname="tiro", color=(0.97, 0.95, 0.91), align=fitz.TEXT_ALIGN_CENTER)
         page.insert_textbox(fitz.Rect(64, 345, 531, 470), clean_t, fontsize=50, fontname="tibo", color=(0.13, 0.11, 0.10), align=fitz.TEXT_ALIGN_CENTER)
         page.insert_textbox(fitz.Rect(88, 468, 507, 560), clean_s, fontsize=15.5, fontname="tiit", color=(0.38, 0.34, 0.31), align=fitz.TEXT_ALIGN_CENTER, lineheight=1.4)
-        page.insert_textbox(fitz.Rect(64, 750, 531, 795), "CLASSICAL EDITION", fontsize=12, fontname="hebo", color=(0.97, 0.94, 0.89), align=fitz.TEXT_ALIGN_CENTER)
+        page.insert_textbox(fitz.Rect(64, 750, 531, 795), "TRANSLATED BY GEORGE LONG", fontsize=12, fontname="hebo", color=(0.97, 0.94, 0.89), align=fitz.TEXT_ALIGN_CENTER)
 
     elif style == "suhrkamp_ochre":
         # Warm European bookshop ochre with bold ink-black Swiss bands
@@ -96,7 +99,7 @@ def _add_print_cover(doc: fitz.Document, style: str, title: str, subtitle: str, 
         page.draw_rect(page.rect, color=(0.925, 0.902, 0.855), fill=(0.925, 0.902, 0.855))
         page.draw_rect(fitz.Rect(42, 42, 553, 800), color=(0.24, 0.20, 0.16), width=1.8)
         page.draw_rect(fitz.Rect(50, 50, 545, 792), color=(0.24, 0.20, 0.16), width=0.6)
-        page.insert_textbox(fitz.Rect(78, 120, 517, 160), "ARCHIVAL EDITION", fontsize=12, fontname="tiro", color=(0.45, 0.36, 0.28), align=fitz.TEXT_ALIGN_CENTER)
+        page.insert_textbox(fitz.Rect(78, 120, 517, 160), "FOLIO SAMPLE ESSAYS", fontsize=12, fontname="tiro", color=(0.45, 0.36, 0.28), align=fitz.TEXT_ALIGN_CENTER)
         page.insert_textbox(fitz.Rect(78, 220, 517, 430), clean_t, fontsize=42, fontname="tibo", color=(0.16, 0.13, 0.11), align=fitz.TEXT_ALIGN_CENTER, lineheight=1.15)
         page.draw_line((210, 460), (385, 460), color=(0.45, 0.36, 0.28), width=1.1)
         page.insert_textbox(fitz.Rect(88, 490, 507, 575), clean_s, fontsize=15, fontname="tiit", color=(0.35, 0.30, 0.25), align=fitz.TEXT_ALIGN_CENTER, lineheight=1.4)
@@ -169,6 +172,114 @@ def _build_structured_book(
     doc.close()
 
 
+# Long only numbers the books, so each one is listed by its own opening words.
+MEDITATIONS_OPENINGS = {
+    "I": "From my grandfather Verus",
+    "II": "Begin the morning by saying to thyself",
+    "III": "We ought to consider",
+    "IV": "That which rules within",
+    "V": "In the morning when thou risest unwillingly",
+    "VI": "The substance of the universe",
+    "VII": "What is badness?",
+    "VIII": "This reflection also tends",
+    "IX": "He who acts unjustly acts impiously",
+    "X": "Wilt thou, then, my soul",
+    "XI": "These are the properties of the rational soul",
+    "XII": "All those things at which thou wishest to arrive",
+}
+
+
+def _read_meditations() -> list[tuple[str, list[str]]]:
+    """Return (numeral, paragraphs) for each book. Indented paragraphs are set-off verse."""
+    body = MEDITATIONS_TEXT.read_text(encoding="utf-8").split("\n=====\n", 1)[1]
+    parts = re.split(r"^BOOK ([IVX]+)$", body, flags=re.M)[1:]
+    return [(n, [p.strip("\n") for p in text.split("\n\n") if p.strip()]) for n, text in zip(parts[::2], parts[1::2])]
+
+
+def _curl_quotes(text: str) -> str:
+    text = re.sub(r"(^|[\s(\[—])\"", r"\1“", text).replace('"', "”")
+    return re.sub(r"(^|[\s(\[—“])'(?!scape)", r"\1‘", text).replace("'", "’")
+
+
+def _story_text(text: str) -> str:
+    # Split fi, ff and fl so the PDF stores plain letters that search and quote checks can match.
+    return re.sub(r"f(?=[fil])", "<span>f</span>", html.escape(_curl_quotes(text), quote=False))
+
+
+def _build_meditations(path: Path) -> None:
+    title = "Meditations"
+    css = """
+    body { font-family: serif; font-size: 12.5px; line-height: 1.5; color: #292624; margin: 0; }
+    h1 { font-size: 25px; line-height: 1.2; margin: 14px 0 2px 0; color: #1c1a17; }
+    h2 { font-size: 14px; font-weight: normal; font-style: italic; margin: 0 0 20px 0; color: #a8452b; }
+    p { margin: 0 0 9px 0; text-align: left; }
+    p.verse { margin: 2px 0 11px 28px; font-style: italic; }
+    b { color: #a8452b; }
+    """
+    frame = fitz.Rect(72, 76, 523, 776)
+    buf = io.BytesIO()
+    writer = fitz.DocumentWriter(buf)
+    starts: list[tuple[str, str, int]] = []
+    owners: list[str] = []
+    for numeral, paragraphs in _read_meditations():
+        opening = MEDITATIONS_OPENINGS[numeral]
+        starts.append((numeral, opening, len(owners) + 3))
+        blocks = [f"<h1>Book {numeral}</h1><h2>{_story_text(opening)}</h2>"]
+        for para in paragraphs:
+            text = _story_text(para)
+            if para.startswith("    "):
+                text = "<br/>".join(line.strip() for line in text.splitlines())
+                blocks.append(f'<p class="verse">{text}</p>')
+            else:
+                blocks.append(f"<p>{re.sub(r'^([0-9]+[.])', r'<b>\1</b>', text)}</p>")
+        story = fitz.Story("".join(blocks), user_css=css)
+        more = 1
+        while more:
+            device = writer.begin_page(fitz.Rect(0, 0, 595, 842))
+            more, _ = story.place(frame)
+            story.draw(device)
+            writer.end_page()
+            owners.append(numeral)
+    writer.close()
+
+    doc = fitz.open()
+    _add_print_cover(doc, "penguin_classic", title, "The complete twelve books", "Marcus Aurelius")
+    contents = [f"Book {n}.  {opening}  ........  p. {page}" for n, opening, page in starts]
+    _add_text_page(doc, title, "Contents", ["\n".join(contents)], "ii")
+    doc[1].insert_textbox(
+        fitz.Rect(64, 560, 531, 780),
+        "About this edition\n"
+        "Marcus Aurelius, The Thoughts of the Emperor Marcus Aurelius Antoninus, translated by George Long. "
+        "Boston: Little, Brown, and Company, 1889. Public domain.\n"
+        "All twelve books are complete. Square brackets are Long's own. His preface, essays, footnotes and "
+        "indexes are not included. He numbered the books without naming them, so this list uses each book's opening words.\n"
+        "Page scan: archive.org/details/thoughtsofempero00marcuoft\n"
+        "Transcription: Wikisource, checked against that scan.",
+        fontsize=10, fontname="tiro", color=(0.38, 0.35, 0.32), lineheight=1.45,
+    )
+    with fitz.open("pdf", buf.getvalue()) as body:
+        doc.insert_pdf(body)
+    for number in range(3, len(doc) + 1):
+        page = doc[number - 1]
+        page.insert_text((72, 48), f"MEDITATIONS - BOOK {owners[number - 3]}", fontsize=8.5, fontname="hebo", color=(0.48, 0.46, 0.44))
+        page.draw_line((72, 56), (523, 56), color=(0.88, 0.87, 0.84), width=0.6)
+        page.insert_text((505, 804), str(number), fontsize=9.5, fontname="tiro", color=(0.52, 0.50, 0.47))
+    doc.set_toc([[1, f"Book {n}. {opening}", page] for n, opening, page in starts])
+    doc.set_metadata({"title": title, "author": "Marcus Aurelius", "subject": "Translated by George Long, 1889 edition"})
+    doc.save(path, garbage=3, deflate=True)
+    doc.close()
+
+
+def _remove_invented_meditations(path: Path) -> None:
+    """Delete only the old generated sample, recognised by a line Marcus Aurelius never wrote."""
+    if not path.is_file():
+        return
+    with fitz.open(path) as doc:
+        invented = len(doc) == 6 and "twenty side-quests" in " ".join(doc[2].get_text().split())
+    if invented:
+        path.unlink()
+
+
 def _build_scanned_image_book(path: Path) -> None:
     """Create a genuine 0-text image-only scanned PDF so Document AI rescue & Clean Text Reflow run live."""
     tmp = path.with_suffix(".tmp.pdf")
@@ -176,8 +287,8 @@ def _build_scanned_image_book(path: Path) -> None:
         tmp,
         style="archival_linen",
         title="Essays on Clear Thinking & Focus",
-        subtitle="Selected Essays on Attention and Beginning Well",
-        author="M. Aurelius & Seneca",
+        subtitle="Original Sample Essays on Attention and Beginning Well",
+        author="Folio Originals",
         embed_toc=False,
         blank_meta=True,
         chapters=[
@@ -207,7 +318,7 @@ def _build_scanned_image_book(path: Path) -> None:
                 [
                     [
                         "Downloading a treatise feels strangely similar to having studied it. The folder grows heavier while "
-                        "your working memory stays untouched - what Seneca called mistaking the ownership of shelves for wisdom.",
+                        "your working memory stays untouched.",
                         "A smaller stack of books read slowly and argued with aloud beats a pristine archive of three hundred "
                         "unopened PDFs. Order serves reading only when it lowers the time between curiosity and page one.",
                     ],
@@ -256,9 +367,9 @@ def _build_decoy_pdf(path: Path, header: str, rows_per_page: list[str], pages: i
 
 
 def ensure_demo_library(target_dir: Path = DEMO_DIR) -> Path:
-    """Create the bundled copyright-clean messy folder if not already present."""
+    """Create the bundled messy folder if not already present."""
     target_dir.mkdir(parents=True, exist_ok=True)
-    marker = target_dir / ".demo_v9_ready"
+    marker = target_dir / ".demo_v11_ready"
     if marker.is_file() and len(list(target_dir.glob("*.pdf"))) >= 11:
         return target_dir
 
@@ -268,7 +379,7 @@ def ensure_demo_library(target_dir: Path = DEMO_DIR) -> Path:
         style="prussian_modern",
         title="Reinforcement Learning from Human Feedback",
         subtitle="Reward Models, KL Penalties & Direct Alignment",
-        author="Open ML Collective",
+        author="Folio Originals",
         blank_meta=True,
         chapters=[
             (
@@ -340,7 +451,7 @@ def ensure_demo_library(target_dir: Path = DEMO_DIR) -> Path:
         style="forest_swiss",
         title="Designing Predictable Systems",
         subtitle="Queues, Tail Latency, Idempotency & Backpressure",
-        author="Systems Craft Press",
+        author="Folio Originals",
         blank_meta=True,
         chapters=[
             (
@@ -379,49 +490,9 @@ def ensure_demo_library(target_dir: Path = DEMO_DIR) -> Path:
         ],
     )
 
-    # 3. Meditations (NO embedded TOC)
-    _build_structured_book(
-        target_dir / "meditations_clean.pdf",
-        style="penguin_classic",
-        title="Meditations",
-        subtitle="Selected Books on Attention, Craft & Finishing Hard Things",
-        author="Marcus Aurelius",
-        embed_toc=False,
-        chapters=[
-            (
-                "Book II - On Waking Up & Avoiding Distraction",
-                [
-                    [
-                        "Begin the morning by saying to thyself: I shall meet with the busybody, the ungrateful, arrogant, "
-                        "deceitful, envious, unsocial. None of these can injure my judgment unless I consent to be rattled.",
-                        "Perform every action as though it were the last of your life - free from carelessness, theatrical "
-                        "self-pity, and scattered half-measures. Few things are needed for a steady life, if you stop "
-                        "chasing twenty side-quests before finishing the one right in front of you.",
-                    ],
-                    [
-                        "Remember how long you have been putting off these things, and how often you received an opportunity "
-                        "from the gods and did not use it. There is a limit of time assigned to you, and if you do not use "
-                        "it to clear away the clouds from your mind, it will be gone.",
-                    ],
-                ],
-            ),
-            (
-                "Book IV - The Inner Citadel & Eliminating Non-Essentials",
-                [
-                    [
-                        "If you seek tranquility, do less - or more accurately, do what is essential. Most of what we say "
-                        "and do is unnecessary. Removing it gives you double satisfaction: more time and a calmer head.",
-                        "Ask yourself at every turn: Is this one of the unnecessary things? Cut not only unnecessary actions, "
-                        "but unnecessary assumptions - and useless features will never follow.",
-                    ],
-                    [
-                        "The impediment to action advances action. What stands in the way becomes the way. Every failed "
-                        "prototype reveals a constraint that turns a vague wish into a real instrument.",
-                    ],
-                ],
-            ),
-        ],
-    )
+    # 3. Meditations, the complete George Long translation
+    _build_meditations(target_dir / "meditations_george_long.pdf")
+    _remove_invented_meditations(target_dir / "meditations_clean.pdf")
 
     # 4. Short Stories in German
     _build_structured_book(
@@ -429,7 +500,7 @@ def ensure_demo_library(target_dir: Path = DEMO_DIR) -> Path:
         style="suhrkamp_ochre",
         title="Kurze Geschichten für den Abend",
         subtitle="Graded German Stories (A2-B1) for Quiet Evenings",
-        author="Leseclub Editions",
+        author="Folio Originals",
         chapters=[
             (
                 "1. Der vergessene Regenschirm im Zug",
@@ -468,7 +539,7 @@ def ensure_demo_library(target_dir: Path = DEMO_DIR) -> Path:
         style="vermilion_inset",
         title="The Art of Shipping Small",
         subtitle="Why Side Projects Stall at 70% - and How Tight Loops Win",
-        author="K. Narayanan",
+        author="Folio Originals",
         chapters=[
             (
                 "1. Why Projects Die at 70%",

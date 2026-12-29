@@ -5,6 +5,55 @@ import sqlite3
 
 import pymupdf as fitz
 
+_LATIN_LIGATURES = str.maketrans({
+    "\ufb00": "ff",
+    "\ufb01": "fi",
+    "\ufb02": "fl",
+    "\ufb03": "ffi",
+    "\ufb04": "ffl",
+    "\ufb05": "st",
+    "\ufb06": "st",
+})
+_SOFT_HYPHEN_RE = re.compile(r"\u00ad\n?")
+_WRAP_HYPHEN_RE = re.compile(r"(?<=\w)-\n(?=\w)")
+_DIRTY_PASSAGES_PRED = (
+    "instr(body, char(64256)) > 0 OR instr(body, char(64257)) > 0 OR "
+    "instr(body, char(64258)) > 0 OR instr(body, char(64259)) > 0 OR "
+    "instr(body, char(64260)) > 0 OR instr(body, char(64261)) > 0 OR "
+    "instr(body, char(64262)) > 0 OR instr(body, char(173)) > 0"
+)
+
+
+def normalize_text(text: str) -> str:
+    """Replace Latin presentation-form ligatures and soft hyphens without touching Indic text."""
+    if not text:
+        return ""
+    return _SOFT_HYPHEN_RE.sub("", text.translate(_LATIN_LIGATURES))
+
+
+def repair_passages(con: sqlite3.Connection, book_id: str | None = None) -> int:
+    """Normalize any already-cached FTS5 passage rows that still contain ligatures or soft hyphens."""
+    try:
+        if book_id is not None:
+            rows = con.execute(
+                f"SELECT rowid, body FROM passages WHERE book = ? AND ({_DIRTY_PASSAGES_PRED})",
+                (book_id,),
+            ).fetchall()
+        else:
+            rows = con.execute(
+                f"SELECT rowid, body FROM passages WHERE {_DIRTY_PASSAGES_PRED}"
+            ).fetchall()
+        if not rows:
+            return 0
+        updates = [
+            (_WRAP_HYPHEN_RE.sub("", normalize_text(r[1] or "")), r[0])
+            for r in rows
+        ]
+        con.executemany("UPDATE passages SET body = ? WHERE rowid = ?", updates)
+        return len(updates)
+    except sqlite3.OperationalError:
+        return 0
+
 
 def initialize(con):
     con.execute("CREATE TABLE IF NOT EXISTS page_counts(book TEXT PRIMARY KEY, counts TEXT)")
@@ -12,6 +61,7 @@ def initialize(con):
     if not con.execute("SELECT sqlite_compileoption_used('ENABLE_FTS5')").fetchone()[0]:
         return False
     con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(book UNINDEXED, page UNINDEXED, body)")
+    repair_passages(con)
     return True
 
 
@@ -19,11 +69,11 @@ def index_book(con: sqlite3.Connection, book_id: str, path: str, search: bool):
     counts = []
     with fitz.open(path) as doc:
         for page in doc:
-            text = page.get_text("text")
+            text = normalize_text(page.get_text("text"))
             counts.append(len(text.split()))
             if search:
                 con.execute("INSERT INTO passages(book, page, body) VALUES(?, ?, ?)",
-                            (book_id, page.number + 1, re.sub(r"(?<=\w)-\n(?=\w)", "", text)))
+                            (book_id, page.number + 1, _WRAP_HYPHEN_RE.sub("", text)))
     con.execute("INSERT OR REPLACE INTO page_counts VALUES(?, ?)", (book_id, json.dumps(counts)))
 
 

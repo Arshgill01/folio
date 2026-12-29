@@ -4,41 +4,56 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Folio · Finish the books you already downloaded</title>
-  <meta name="description" content="A PDF reader for the books you meant to finish. Watch a one-minute read turn into a return visit.">
+  <meta name="description" content="Folio finds the books buried in your downloads, picks a few pages you have time for tonight, and gives you a reason to come back tomorrow.">
+  <meta property="og:title" content="Folio">
+  <meta property="og:description" content="Finish the books you already downloaded.">
+  <meta property="og:image" content="https://arshgill01.github.io/folio/poster.jpg">
+  <meta name="theme-color" content="#1a383d">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23f2b33d' d='M1 7q5 0 10 4v12Q6 19 1 19zm22 0q-6 0-10 4v12q5-4 10-4zM6 1q4 1 6 5 2-4 6-5v5q-4 1-6 4-2-3-6-4z'/%3E%3C/svg%3E">
   <style>
+    :root{--cloth:#1a383d;--place:#f2b33d;--soft:#ffffffc7;--serif:Baskerville,"Baskerville Old Face","Libre Baskerville",Georgia,serif;--sans:"Avenir Next",Avenir,"Segoe UI",sans-serif}
     *{box-sizing:border-box}
-    body{margin:0;background:#f8f7f1;color:#18352c;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-    main{width:min(1080px,92%);margin:auto;padding:25px 0 40px}
-    header,footer,nav,.name{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-    .name{gap:9px;font:600 32px Georgia,serif;letter-spacing:-1px}
-    nav,footer{font-size:14px}
-    a{color:inherit;text-underline-offset:4px}
-    nav a{text-decoration:none}
-    nav a:hover{text-decoration:underline}
-    .try{padding:11px 18px;border-radius:6px;background:#163e31;color:white;font-weight:500}
-    h1{font:normal clamp(29px,4.3vw,56px)/1.1 Georgia,serif;letter-spacing:-.035em;margin:29px 0 20px;text-wrap:balance}
-    video{width:100%;aspect-ratio:3/2;background:#eeeae0;display:block;box-shadow:0 8px 28px #142c2212}
-    footer{color:#52645b;margin-top:22px}
-    footer span{max-width:66ch}
-    @media(max-width:580px){main{padding-top:18px}.name{font-size:25px}nav{gap:12px}.try{padding:8px 11px}footer{gap:9px}h1{margin:32px 0 16px}header{gap:10px}}
+    body{margin:0;background:linear-gradient(90deg,#ffffff0a 1px,transparent 1px) 0 0/3px 3px,linear-gradient(#00000014 1px,transparent 1px) 0 0/3px 3px,var(--cloth);color:#fff;font:18px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+    main,header,footer{width:min(1120px,100% - 48px);margin:auto}
+    header{display:flex;align-items:center;justify-content:space-between;padding:26px 0}
+    .name{display:flex;gap:10px;align-items:center;font:32px/1 var(--serif);letter-spacing:-.02em}
+    a{color:inherit;text-underline-offset:5px;text-decoration-thickness:1px}
+    header a{text-decoration:none}header a:hover{text-decoration:underline}
+    :focus-visible{outline:2px solid var(--place);outline-offset:4px}
+    h1{font:400 clamp(42px,6.6vw,84px)/1.02 var(--serif);letter-spacing:-.025em;margin:44px 0 26px;max-width:12em;text-wrap:balance}
+    .lead{font-size:clamp(18px,2vw,21px);color:var(--soft);max-width:36em;margin:0 0 34px}
+    .actions{display:flex;flex-wrap:wrap;gap:12px 30px;align-items:center;margin-bottom:54px}
+    .try{background:#fff;color:var(--cloth);text-decoration:none;font-weight:500;padding:15px 26px;border-radius:3px}
+    .try:hover{background:#ffffffe6}
+    video{display:block;width:100%;aspect-ratio:16/9;background:#10262a;box-shadow:0 40px 60px -34px #000c}
+    .credit{color:var(--soft);font-size:15px;margin:16px 0 0}
+    footer{display:flex;flex-wrap:wrap;gap:8px 28px;padding:46px 0 56px;font-size:16px;color:var(--soft)}
+    @media(max-width:600px){main,header,footer{width:calc(100% - 40px)}h1{margin-top:22px}.try{width:100%;text-align:center}.actions{margin-bottom:36px}}
   </style>
 </head>
 <body>
+  <header>
+    <div class="name"><svg width="27" height="30" viewBox="0 0 24 24" fill="#f2b33d" aria-hidden="true"><path d="M1 7q5 0 10 4v12Q6 19 1 19zm22 0q-6 0-10 4v12q5-4 10-4zM6 1q4 1 6 5 2-4 6-5v5q-4 1-6 4-2-3-6-4z"/></svg>Folio</div>
+    <a href="https://github.com/Arshgill01/folio">GitHub</a>
+  </header>
   <main>
-    <header>
-      <div class="name"><svg width="28" height="29" viewBox="0 0 28 29" fill="#ae4428" aria-hidden="true"><path d="M1 8q7 0 12 6v14Q8 23 1 23zM27 8q-7 0-12 6v14q5-5 12-5zM14 11Q8 7 8 1q5 1 6 5 1-4 6-5 0 6-6 10"/></svg>Folio</div>
-      <nav><a href="https://github.com/Arshgill01/folio">GitHub</a><a class="try" href="https://arshgill6120--folio-web.us-east.modal.run">Try Folio &rarr;</a></nav>
-    </header>
     <h1>Finish the books you already downloaded.</h1>
-    <video controls playsinline preload="metadata" poster="shelf.png" aria-label="Folio walkthrough, from sorting PDFs to picking up where you stopped">
+    <p class="lead">Folio finds the books buried in your downloads, picks a few pages you have time for tonight, and gives you a reason to come back tomorrow.</p>
+    <div class="actions">
+      <a class="try" href="https://arshgill6120--folio-web.us-east.modal.run">Read a short story now</a>
+      <a href="#film">Watch the two-minute film</a>
+    </div>
+    <video id="film" controls playsinline preload="metadata" poster="poster.jpg" aria-label="The Folio film: from a folder of downloads to a finished book">
       <source src="demo.mp4" type="video/mp4">
       <track src="captions.vtt" kind="captions" srclang="en" label="English">
-      <a href="demo.mp4">Download the walkthrough</a>
+      <a href="demo.mp4">Download the film</a>
     </video>
-    <footer>
-      <span>Recorded in the live reader. Some waits are shortened. Narrated with Sarvam Bulbul.</span>
-      <a href="https://github.com/Arshgill01/folio/blob/main/docs/evaluation.md">How we tested 66 PDFs</a>
-    </footer>
+    <p class="credit">Recorded in the running app with its sample library. Waits for live answers are cut.</p>
   </main>
+  <footer>
+    <span>Built with Sarvam for the Year-End Hackathon 2026</span>
+    <a href="https://github.com/Arshgill01/folio#readme">How it works</a>
+    <a href="https://github.com/Arshgill01/folio/blob/main/docs/evaluation.md">How we tested it</a>
+  </footer>
 </body>
 </html>

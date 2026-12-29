@@ -121,17 +121,17 @@ def test_astra_audit_regressions_toc_skip_offtopic_recall_and_rescan_persistence
     store = app_mod._store
     assert store is not None
 
-    # 1. 105B TOC anchor matcher must skip the Contents page (p. 2) and anchor chapters strictly on pp. 3 and 5
+    # 1. 105B TOC anchor matcher must skip the Contents page (p. 2) and anchor chapters strictly on pp. 3 and 10
     chs = store._build_chapters_for_doc(
         med["id"],
         Path(med["path"]),
         toc_raw=[],
         extracted_chapters=[
-            {"title": "Book II: On Waking Up & Avoiding Distraction", "printed_page": 3},
-            {"title": "Book IV: The Inner Citadel & Eliminating Non-Essentials", "printed_page": 5},
+            {"title": "Book I. From my grandfather Verus", "printed_page": 3},
+            {"title": "Book II. Begin the morning by saying to thyself", "printed_page": 10},
         ],
     )
-    assert [c["start_page"] for c in chs] == [3, 5]
+    assert [c["start_page"] for c in chs] == [3, 10]
 
     # 2. Off-topic recall must NOT fabricate positive praise
     rlhf = next(b for b in lib["books"] if "Reinforcement Learning" in b["title"])
@@ -606,24 +606,9 @@ def test_page_specific_translate_returns_distinct_pages_and_chunks_past_2400_cha
     seen_inputs: list[str] = []
 
     class StubTranslateSarvam:
-        async def translate_text(
-            self,
-            http,
-            text: str,
-            target_language_code: str,
-            source_language_code: str = "en-IN",
-            *,
-            max_chunks: int = 10,
-            preserve_terms=None,
-        ):
-            seen_inputs.append(text)
-            chunks = sv._split_translation_chunks(text, max_chars=860, max_chunks=max_chunks)
-            return {
-                "translated_text": "\n\n".join(f"[HI] {c}" for c in chunks),
-                "target_language": target_language_code,
-                "model": "sarvam-translate:v1",
-                "elapsed_ms": 5,
-            }
+        async def translate_paragraphs(self, http, paragraphs, target_language_code, *, scene, before, preserve_terms=None):
+            seen_inputs.append("\n\n".join(paragraphs))
+            return {"translations": [f"[HI] {p}" for p in paragraphs], "model": "sarvam-105b", "elapsed_ms": 5}
 
     monkeypatch.setattr(app_mod, "get_sarvam", lambda: StubTranslateSarvam())
     p5_live = isolated_client.post(
@@ -724,24 +709,9 @@ def test_unfold_endpoint_spoiler_free_and_bilingual_term_preservation(
                 "elapsed_ms": 18,
             }
 
-        async def translate_text(
-            self,
-            http,
-            text,
-            target_language_code,
-            source_language_code="en-IN",
-            *,
-            max_chunks=10,
-            preserve_terms=None,
-        ):
-            masked, mapping = sv._protect_technical_terms(text, preserve_terms)
-            simulated = f"हिन्दी अनुवाद: {masked}"
-            return {
-                "translated_text": sv._restore_technical_terms(simulated, mapping),
-                "target_language": target_language_code,
-                "model": "sarvam-translate:v1",
-                "elapsed_ms": 9,
-            }
+        async def translate_paragraphs(self, http, paragraphs, target_language_code, *, scene, before, preserve_terms=None):
+            captured["preserve_terms"] = preserve_terms
+            return {"translations": [f"हिन्दी अनुवाद: {p}" for p in paragraphs], "model": "sarvam-105b", "elapsed_ms": 9}
 
     monkeypatch.setattr(app_mod, "get_sarvam", lambda: StubUnfoldSarvam())
 
@@ -771,6 +741,7 @@ def test_unfold_endpoint_spoiler_free_and_bilingual_term_preservation(
     assert "KL-divergence" in body["gloss"]
     assert "PPO" in body["gloss"]
     assert body["anchor_terms"] == ["KL-divergence", "PPO", "Goodhart's Law"]
+    assert captured["preserve_terms"] == ["KL-divergence", "PPO", "Goodhart's Law"]
     assert len(body["spoken_text"]) > 20
 
 

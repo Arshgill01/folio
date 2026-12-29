@@ -6,6 +6,14 @@
 <title>Folio · Library</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23a74226' d='M1 7q5 0 10 4v12Q6 19 1 19zm22 0q-6 0-10 4v12q5-4 10-4zM6 1q4 1 6 5 2-4 6-5v5q-4 1-6 4-2-3-6-4z'/%3E%3C/svg%3E">
 <style>
+@layer base,features;
+@import url("/static/reading.css") layer(features);
+@import url("/static/unfinished.css") layer(features);
+@import url("/static/annotations.css") layer(features);
+@import url("/static/listen.css") layer(features);
+@import url("/static/tomorrow.css") layer(features);
+@import url("/static/find.css") layer(features);
+@layer base{
 :root{
   --paper:#faf9f5;
   --ink:#1b302a;
@@ -137,8 +145,8 @@ aside.recap.unfold-aside h2{font-size:29px;line-height:1.18;margin:14px 0 10px}
 aside.recap p{font:19px/1.52 var(--serif);margin:14px 0;color:#3a5046;letter-spacing:-.01em}
 aside.recap p b{color:var(--ink);font-weight:600}
 aside.recap .link{color:var(--muted);font-size:13px}
-.unfold-trans{color:var(--ink)!important;font:16.5px/1.5 var(--serif)!important;border-left:2px solid #d7b673;padding-left:13px;margin:10px 0 12px!important}
-.unfold-gloss{font:15.8px/1.48 var(--serif)!important;color:#3a5046!important;margin:10px 0!important}
+.unfold-trans{color:var(--ink);font:16.5px/1.5 var(--serif);border-left:2px solid #d7b673;padding-left:13px;margin:10px 0 12px}
+.unfold-gloss{font:15.8px/1.48 var(--serif);color:#3a5046;margin:10px 0}
 .unfold-terms{font-size:12.5px;line-height:1.4;color:var(--muted);margin-top:10px;letter-spacing:.01em}
 aside.recap.unfold-aside .recap-foot{margin-top:14px}
 .unfold-mobile{display:none}
@@ -229,7 +237,7 @@ textarea.ruled:focus{background:repeating-linear-gradient(transparent 0 35px,#b8
   .desktop{display:none!important}.mobile{display:inline-flex}.bar{height:auto;display:grid;grid-template-columns:1fr auto;gap:12px 0;padding:14px 0}.wrap{width:calc(100% - 40px)}.brand{font-size:29px;justify-self:start}.brand svg{width:26px;height:30px}.bar nav{gap:23px}.bar .icon{width:28px;height:36px}.search{grid-row:2;grid-column:1/-1;width:100%;height:42px;padding:0 8px 0 12px;gap:8px}.search input{font-size:14px}.bar .current:after{bottom:-6px}
   .hero .wrap{padding:24px 0 137px;min-height:355px}.hero.matched .wrap{padding:24px 0 137px}.hero .art{top:auto;height:160px;left:-48%;mask-image:linear-gradient(transparent,black 26%)}.hero h1,.hero h1.long{width:100%;font-size:clamp(34px,9vw,45px);line-height:1.06;margin:15px 0 12px}.hero h1.long{font-size:32px}.meta{font-size:13px;gap:8px}.tag{font-size:11px;gap:6px}.meta .tag{margin-right:4px}.meta .tag:after{width:18px;margin-left:6px}.origin{align-items:flex-start}.origin svg{margin-top:1px}.hero .origin{max-width:100%;font-size:14px}.hook{font-size:18px;max-width:100%;margin-top:12px}.actions{margin-top:22px;gap:18px}.primary,.secondary{min-height:43px;font-size:14px;padding:0 15px;gap:10px}
   section.books{padding:24px 0 36px}.books .row{flex-wrap:wrap;position:relative;gap:14px}.books h2{font-size:29px}.filters{width:100%;gap:0;justify-content:space-between}.filters button{font-size:13px;min-height:32px}.filters .icon{position:absolute;right:0;top:1px;padding:0;border:0;width:32px}.filters .current:after{bottom:0}.grid:not(.list){margin-top:19px;grid-template-columns:repeat(2,minmax(0,1fr));gap:27px 23px}.list{grid-template-columns:1fr}.caption{font-size:17px;margin-top:13px}
-  .tool{height:60px;padding:0 12px;gap:6px}.tool .primary{gap:5px;min-height:34px;font-size:12.5px;padding:0 10px}.tool nav{gap:5px}.tool .icon{width:28px}.tool .lang-select{max-width:102px;font-size:12.5px}.pager{position:static;transform:none;gap:1px!important;font-size:12.5px}.pager .icon{width:26px}.reading{width:100%;padding-top:14px}.prose{padding:28px 6%;min-height:460px;font-size:18px;line-height:1.55}.bottom{padding:0 5%}aside.recap{padding:0 6% 12px}aside.recap.unfold-aside{display:none!important}aside.recap h2{font-size:25px}aside.recap p{font-size:16px;line-height:1.4}.unfold-mobile{display:block;margin:12px 4% 4px;padding:15px 17px;background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--rust);border-radius:8px;box-shadow:0 4px 18px #24281a12}.unfold-mobile h3{font-size:21px;line-height:1.2}.unfold-mobile .unfold-trans{font-size:15.5px!important;line-height:1.48!important;margin:9px 0!important}.unfold-mobile .unfold-gloss{font-size:14.5px!important;line-height:1.46!important;margin:8px 0!important}.para-hit.is-crux::before{left:-6px}.paper>.art{height:245px;left:-83%}.paper{padding:30px 0 100px;min-height:calc(100vh - 60px)}.pad{padding:24px 18px;width:93%}.pad h1{font-size:33px;margin:32px 0 16px}.context{gap:10px}.context .cover{width:35px}.context strong{font-size:16px}.context small{font-size:12px}.time{font-size:12px;gap:3px}.time svg{width:15px}.pad textarea.ruled{font-size:18px;height:252px}.note{padding:28px 5%}.note h1{font-size:34px;margin:18px 0}.note .quote{font-size:18px;margin-bottom:22px}.missed{padding:14px 0}.missed strong{font-size:17px}.missed span{font-size:14px}.shelf-echo-sec{margin-top:20px}.shelf-echo{padding:14px 0}.shelf-echo strong{font-size:17px}.shelf-echo .echo-line{font-size:14px}.note .actions{padding-top:16px}.evidence{padding:15px 5% 30px}.evidence .row{font-size:13px}.crop{aspect-ratio:1/.76}.note h2{font-size:23px}.transcript{display:block;font:18px/1.5 var(--serif);margin:0 0 20px}.transcript mark{color:inherit;background:#f6df9e}
+  .tool{height:60px;padding:0 12px;gap:6px}.tool .primary{gap:5px;min-height:34px;font-size:12.5px;padding:0 10px}.tool nav{gap:5px}.tool .icon{width:28px}.tool .lang-select{max-width:102px;font-size:12.5px}.pager{position:static;transform:none;gap:1px!important;font-size:12.5px}.pager .icon{width:26px}.reading{width:100%;padding-top:14px}.prose{padding:28px 6%;min-height:460px;font-size:18px;line-height:1.55}.bottom{padding:0 5%}aside.recap{padding:0 6% 12px}aside.recap.unfold-aside{display:none!important}aside.recap h2{font-size:25px}aside.recap p{font-size:16px;line-height:1.4}.unfold-mobile{display:block;margin:12px 4% 4px;padding:15px 17px;background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--rust);border-radius:8px;box-shadow:0 4px 18px #24281a12}.unfold-mobile h3{font-size:21px;line-height:1.2}.unfold-mobile .unfold-trans{font-size:15.5px;line-height:1.48;margin:9px 0}.unfold-mobile .unfold-gloss{font-size:14.5px;line-height:1.46;margin:8px 0}.para-hit.is-crux::before{left:-6px}.paper>.art{height:245px;left:-83%}.paper{padding:30px 0 100px;min-height:calc(100vh - 60px)}.pad{padding:24px 18px;width:93%}.pad h1{font-size:33px;margin:32px 0 16px}.context{gap:10px}.context .cover{width:35px}.context strong{font-size:16px}.context small{font-size:12px}.time{font-size:12px;gap:3px}.time svg{width:15px}.pad textarea.ruled{font-size:18px;height:252px}.note{padding:28px 5%}.note h1{font-size:34px;margin:18px 0}.note .quote{font-size:18px;margin-bottom:22px}.missed{padding:14px 0}.missed strong{font-size:17px}.missed span{font-size:14px}.shelf-echo-sec{margin-top:20px}.shelf-echo{padding:14px 0}.shelf-echo strong{font-size:17px}.shelf-echo .echo-line{font-size:14px}.note .actions{padding-top:16px}.evidence{padding:15px 5% 30px}.evidence .row{font-size:13px}.crop{aspect-ratio:1/.76}.note h2{font-size:23px}.transcript{display:block;font:18px/1.5 var(--serif);margin:0 0 20px}.transcript mark{color:inherit;background:#f6df9e}
 }
 .second .before{font-size:14px;color:var(--muted);margin:26px 0 16px;line-height:1.5;overflow-wrap:anywhere}
 .second .situation{font:22px/1.42 var(--serif);margin:0}
@@ -252,112 +260,23 @@ textarea.ruled:focus{background:repeating-linear-gradient(transparent 0 35px,#b8
   .delta h1{font-size:29px}.delta .quote{margin-bottom:16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+}
 </style>
-<link rel="stylesheet" href="/static/reading.css">
+<link rel="stylesheet" href="/static/bound.css">
+<script src="/static/bound.js"></script>
 <script src="/static/planner.js"></script>
 <script src="/static/reading.js"></script>
+<script defer src="/static/unfinished.js"></script>
+<script defer src="/static/annotations.js"></script>
+<script defer src="/static/listen.js"></script>
+<script defer src="/static/tomorrow.js"></script>
+<script defer src="/static/find.js"></script>
 </head>
 <body>
 <div id="app"></div>
 <dialog id="dialog"></dialog>
 <div id="toast" class="toast" role="status"></div>
 <script>
-// Panoramic ink pine-and-lake landscape, rendered once and reused as a chapter ornament.
-let panorama;
-function landscape(){
-  if(panorama) return panorama;
-  const canvas = document.createElement('canvas'), c = canvas.getContext('2d');
-  canvas.width = 2880; canvas.height = 840; c.scale(2, 2);
-  let seed = 962;
-  const rand = () => ((seed = seed * 16807 % 2147483647) / 2147483647), {floor} = Math;
-  const line = (a, b, x, y, color, w = 1) => { c.strokeStyle = color; c.lineWidth = w; c.beginPath(); c.moveTo(a, b); c.lineTo(x, y); c.stroke(); };
-  const shape = (pts, color) => { c.fillStyle = color; c.beginPath(); for(const p of pts) c.lineTo(...p); c.closePath(); c.fill(); };
-  const grad = (y, z, colors) => { const g = c.createLinearGradient(0, y, 0, z); colors.forEach((k, i) => g.addColorStop(i / (colors.length - 1), k)); return g; };
-  c.fillStyle = grad(0, 420, ['#edeada', '#f7eed9', '#f4eacf', '#c8ceba']); c.fillRect(0, 0, 1440, 420);
-  c.fillStyle = '#d86c43'; c.beginPath(); c.arc(1030, 119, 56, 0, 7); c.fill();
-  for(let i = 0; i < 600; i++){ const x = 520 + rand() * 920, y = rand() * 240; line(x, y, x + rand() * 110, y - .6 * rand(), '#fff5db38', rand() * 1.1); }
-  function pine(x, y, h, ink){
-    const lean = h * (rand() - .5) * .09;
-    line(x, y, x + lean, y - h, ink, Math.max(.35, h * .017));
-    for(let j = 0; j < 27; j++){
-      const t = (j + 1) / 29, s = x + lean * (1 - t), z = y - h + t * h * .97;
-      for(const d of [-1, 1]){
-        const w = d * h * (.013 + .17 * t) * (.36 + rand() * .74), b = z + (rand() * .083 + .025) * h * (.45 + t);
-        shape([[s, z - h * .045], [s + w, b], [s + w * .38, b - h * .015], [s, b - h * .033]], ink);
-        if(h > 26) for(let q = 0; q < 6; q++){
-          const r = rand(), a = s + w * r, e = z + (b - z) * r;
-          line(a, e, a + d * h * .03 * rand(), e - (rand() - .4) * h * .08, ink, .5 + rand() * .9);
-        }
-      }
-    }
-  }
-  function ridge(points, roughness, scale, ink, shade, trees = 0){
-    const Y = [], jitter = Array.from({length: 1500}, rand); let k = 1;
-    for(let i = 0; i <= 1440; i++){
-      if(i > points[k][0]) k++;
-      const [a, b] = points[k - 1], [x, y] = points[k];
-      let v = b + (y - b) * (i - a) / (x - a);
-      for(let n = 1; n < 70; n *= 2){
-        const f = i / n, j = floor(f); v += (jitter[j] * (1 - f + j) + jitter[j + 1] * (f - j) - .5) * roughness * n ** .64;
-      }
-      Y.push(v);
-    }
-    shape([[0, 450], ...Y.map((v, i) => [i, v]), [1440, 450]], grad(scale, scale + 105, [ink, shade]));
-    for(let i = 0; i < 14000; i++){
-      const x = 480 + floor(rand() * 960), y = Y[x] + rand() ** 2 * 95;
-      line(x, y, x - rand() * 3, y + rand() * 4, '#243f3412', .6);
-    }
-    if(trees) for(let x = 520; x < 1440; x += .8 + rand() * trees * .075) pine(x, Y[floor(x)] + 2, 3 + rand() ** 2 * trees, ink);
-    return Y;
-  }
-  ridge([[0,235],[640,196],[765,161],[808,175],[902,118],[934,139],[961,125],[1031,170],[1099,125],[1143,93],[1186,115],[1260,56],[1350,148],[1440,78]],2.1,108,'#aab6a8','#dedac0');
-  ridge([[0,250],[660,205],[764,213],[849,170],[938,208],[990,180],[1088,203],[1150,152],[1240,185],[1360,112],[1440,165]],1.7,170,'#849f94','#d9d9bd',5);
-  ridge([[0,305],[620,250],[738,185],[790,205],[850,225],[975,267],[1080,235],[1180,201],[1310,137],[1440,108]],1.1,191,'#587e74','#c1cdb9',10);
-  ridge([[0,350],[690,235],[790,255],[900,283],[990,294],[1100,268],[1190,240],[1350,167],[1440,174]],.72,219,'#3b645b','#96af9e',15);
-  const coast = ridge([[0,320],[650,264],[715,236],[810,281],[905,301],[1036,331],[1110,298],[1190,260],[1339,214],[1440,178]],.46,247,'#29554b','#749281',22);
-  c.fillStyle = grad(290, 420, ['#efead2', '#cdd6bf', '#9db5a6']); c.fillRect(0, 303, 1440, 117);
-  for(let i = 0; i < 4700; i++){
-    const x = 515 + rand() * 925, y = rand() * 116 + 303, a = Math.abs(x - 1030);
-    line(x, y, x + rand() ** 2 * 42, y + rand() * .65, a < rand() * 110 ? '#fff3c689' : rand() > .4 ? '#fff9da77' : '#39594839', rand() * 1.4);
-  }
-  for(let x = 1050; x < 1440; x += 1.6){
-    if(coast[floor(x)] < 301) line(x, 303, x + rand() * 4, 303 + (303 - coast[floor(x)]) * (.2 + rand() * .8), '#1c453225', 2);
-  }
-  function island(x, y, w, h, ink){
-    const pts = [[x - w, y]];
-    for(let i = -w; i <= w; i += 2){
-      const dy = h * Math.max(0, 1 - (i / w) ** 2) * (.75 + rand() * .3);
-      pts.push([x + i, y - dy]);
-      if(rand() > .62) pine(x + i, y - dy + 2, rand() ** 2 * h * 3, ink);
-      line(x + i, y + 1, x + i + rand() * 2, y + 1 + rand() * dy * 1.7, '#1e403838', 2);
-    }
-    shape([...pts, [x + w, y]], ink);
-  }
-  island(1240,315,132,12,'#32584c'); island(750,328,140,13,'#527365');
-  island(1390,355,201,23,'#234c41'); island(680,379,172,15,'#2e5448');
-  const forest = '#193e35';
-  for(const [x,y,h] of [[1278,346,103],[1320,345,151],[1370,332,222],[1404,335,163],[1432,332,282],[1241,350,72],[728,369,90],[781,376,56]]) pine(x,y,h,forest);
-  island(1420,433,334,43,forest); island(680,438,245,38,'#20463b');
-  for(const [x,y,h] of [[1193,417,74],[1232,414,132],[1281,418,96],[1360,413,229],[1410,412,298],[803,428,129],[846,426,62]]) pine(x,y,h,'#17392f');
-  for(let i = 0; i < 6; i++){
-    const x = 855 + i * 17, y = 76 + rand() * 27 - i * 5, w = 4 + rand() * 5;
-    c.strokeStyle = '#3d5347'; c.lineWidth = 1.3; c.beginPath(); c.moveTo(x - w, y - 3); c.quadraticCurveTo(x - 1, y - 2, x, y + 1); c.quadraticCurveTo(x + 3, y - 4, x + w, y - 4); c.stroke();
-  }
-  shape([[968,352],[1021,352],[1011,357],[977,357]],'#263e34');
-  c.fillStyle = '#263e34'; c.beginPath(); c.arc(993,342,2.6,0,7); c.fill();
-  shape([[989,353],[991,344],[995,344],[999,353]],'#263e34');
-  line(991,346,1013,361,'#354434',1.4);
-  for(let i = 0; i < 26; i++){ const y = 358 + rand() * 7, x = 976 + rand() * 30; line(x, y, x + rand() * 13, y, '#304e4060', .85); }
-  const fade = c.createLinearGradient(0, 0, 1020, 0);
-  [[0,1],[.42,1],[.55,.97],[.66,.87],[.77,.54],[.89,.1],[1,0]].forEach(([s, a]) => fade.addColorStop(s, 'rgba(245,240,227,' + a + ')'));
-  c.fillStyle = fade; c.fillRect(0, 0, 1440, 420);
-  const data = c.getImageData(0, 0, 2880, 840), px = data.data;
-  for(let i = 0; i < px.length; i += 4){ const v = (rand() + rand() - 1) * (6 + 18 * (i / 4 % 2880) / 2880); px[i] += v; px[i+1] += v; px[i+2] += v; }
-  c.putImageData(data, 0, 0);
-  panorama = canvas;
-  return canvas;
-}
-
 const icons = {
   logo:'<path d="M1 7q5 0 10 4v12Q6 19 1 19zm22 0q-6 0-10 4v12q5-4 10-4zM6 1q4 1 6 5 2-4 6-5v5q-4 1-6 4-2-3-6-4z"/>',
   book:'<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
@@ -375,10 +294,10 @@ const icons = {
   clock:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/>',
   mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>',
   speaker:'<path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/>',
+  focus:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>',
   out:'<path d="M5 19 19 5M7 5h12v12"/>'
 };
 const icon = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[k] + '</svg>';
-const artHtml = '<div class="art" aria-hidden="true"></div>';
 const $ = s => document.querySelector(s);
 const app = $('#app'), dialog = $('#dialog');
 
@@ -436,15 +355,74 @@ function displayBookMeta(b){
   if(unrescued && rawScan) return { title: 'Scanned edition', author: 'Identify via OCR', isScan: true };
   return { title: b.title, author: b.author || (unrescued ? 'Scanned edition' : b.shelf_label || ''), isScan: unrescued };
 }
-function toast(msg, ms = 3600){
+const NETWORK_ERR_MSG = 'Couldn’t reach Folio right now. Check your connection and try again.';
+function isRawNetworkError(msg){
+  return /^(typeerror:\s*)?(failed to fetch|load failed|networkerror\b|fetch failed)/i.test(String(msg || '').trim());
+}
+document.addEventListener('click', (e) => {
+  const btn = e.target?.closest?.('button');
+  if(btn && btn.id !== 'toastRetryBtn') api._lastClick = { btn, at: Date.now(), view: state.view };
+}, true);
+function toast(msg, ms = 3600, retryFn = null){
   const el = $('#toast');
-  el.textContent = msg;
+  let text = String(msg ?? '');
+  let onRetry = typeof retryFn === 'function' ? retryFn : null;
+  if(isRawNetworkError(text)){
+    text = NETWORK_ERR_MSG;
+    const lc = api._lastClick;
+    if(!onRetry && lc && Date.now() - lc.at < 6000 && lc.btn?.isConnected && lc.view === state.view){
+      const targetBtn = lc.btn;
+      onRetry = () => { if(targetBtn.isConnected) targetBtn.click(); };
+    }
+  }
+  if(!onRetry && api._lastNetFail && Date.now() - api._lastNetFail.at < 1000 && text.includes(NETWORK_ERR_MSG)){
+    onRetry = api._lastNetFail.retry;
+  }
+  api._lastNetFail = null;
+  el.replaceChildren();
+  const span = document.createElement('span');
+  span.textContent = text;
+  el.append(span);
+  if(onRetry){
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'toastRetryBtn';
+    btn.className = 'toast-retry';
+    btn.textContent = 'Retry';
+    btn.onclick = () => {
+      clearTimeout(toast._t);
+      el.classList.remove('show');
+      onRetry();
+    };
+    el.append(btn);
+    if(ms === 3600) ms = 8000;
+  }
   el.classList.add('show');
   clearTimeout(toast._t);
   toast._t = setTimeout(() => el.classList.remove('show'), ms);
 }
 async function api(url, opts = {}){
-  const r = await fetch(url, opts);
+  let r;
+  try{
+    r = await fetch(url, opts);
+  } catch(err){
+    if(err?.name === 'AbortError') throw err;
+    const lc = api._lastClick;
+    const isReadOpen = (!opts.method || opts.method === 'GET') && /^\/api\/(books\/|library\b|health\b|chapters\/[^/]+\/session\b)/.test(String(url));
+    const clickBtn = isReadOpen && lc && Date.now() - lc.at < 6000 && lc.btn?.isConnected && lc.view === state.view ? lc.btn : null;
+    const retry = clickBtn
+      ? () => { if(clickBtn.isConnected) clickBtn.click(); }
+      : async () => {
+          try{
+            await api(url, opts);
+            if(state.lib) state.lib = await api('/api/library');
+            render();
+            toast('Connected to Folio again.', 2400);
+          } catch(e){ toast(e.message); }
+        };
+    api._lastNetFail = { at: Date.now(), retry };
+    throw new Error(NETWORK_ERR_MSG);
+  }
   const data = await r.json().catch(() => ({}));
   if(!r.ok) throw new Error(data.detail || `Request failed (${r.status})`);
   return data;
@@ -460,19 +438,17 @@ function getHeroPick(){
   return null;
 }
 
-function mountArt(){
-  document.querySelectorAll('.art').forEach(slot => {
-    slot.innerHTML = '';
-    slot.append(landscape());
-  });
-}
-
 function render(){
   clearInterval(state.timer);
+  if(state.view !== 'reader') stopListening();
   if(state.view === 'reader' && state.reader){
     document.title = 'Folio · ' + cleanChapterTitle(state.reader.chapter.title);
     app.innerHTML = renderReaderView();
     wireReaderEvents();
+    wireReaderTools(state.reader);
+    wireAnnotations(state.reader);
+    wireListening(state.reader);
+    wireFind(state.reader);
   } else if(state.view === 'recall_input' && state.reader){
     document.title = 'Folio · Recall';
     app.innerHTML = renderRecallInputView();
@@ -492,7 +468,7 @@ function render(){
       control.style.display = 'none';
     }
   }
-  mountArt();
+  dress(state.reader?.book || getHeroPick()?.pick);
 }
 
 /* ==================== VIEW 1: LIBRARY & ILLUSTRATED HERO ==================== */
@@ -513,7 +489,8 @@ function renderShelfView(){
       : matched && pick.end_page < pick.chapter_end_page ? `Read to p. ${pick.end_page} ${icon('arrow')}`
       : `Read chapter ${icon('arrow')}`;
   const bookObj = pick ? lib.books.find(b => b.id === pick.book_id) : null;
-  const firstLine = !matched && !bookObj?.bookmark && !bookObj?.last_opened_at && bookObj?.shelf === 'fiction_narrative'
+  const tomorrow = !matched && bookObj ? tomorrowShelf(bookObj) : '';
+  const firstLine = !tomorrow && !matched && !bookObj?.bookmark && !bookObj?.last_opened_at && bookObj?.shelf === 'fiction_narrative'
     ? pick?.opening?.match(/^.{30,134}?[.!?。](?=\s|$)/u)?.[0] : null;
   const chCount = bookObj?.chapter_count || lib.featured?.chapter_count || 0;
   const noteCount = lib.recalls?.length || 0;
@@ -539,26 +516,27 @@ function renderShelfView(){
       <nav>
         <button type="button" class="current" id="navLibBtn">Library</button>
         <button type="button" id="navNotesBtn">Notes${noteCount ? `<span class="nav-pill">${noteCount}</span>` : ''}</button>
-        ${state.publicMode ? `<button type="button" id="navUploadBtn">Add PDFs</button><input type="file" id="quickUploadInp" class="upload-input" accept="application/pdf,.pdf" multiple>` : ''}
+        ${state.publicMode ? `<button type="button" id="navUploadBtn">Add books</button><input type="file" id="quickUploadInp" class="upload-input" accept="application/pdf,.pdf,application/epub+zip,.epub" multiple>` : ''}
         <button type="button" class="icon" id="folderBtn" aria-label="Reading folder" title="Reading folder">${icon('folder')}</button>
       </nav>
     </header>
 
     ${pick ? `
       <section class="hero ${matched ? 'matched' : ''}">
-        ${artHtml}
         <div class="wrap">
+          ${jacket(pick, bookObj?.pages, pick.last_read_page || pick.start_page, pick.end_page)}
           <div class="meta">
             <span class="tag">${icon('mark')}${badgeTxt}</span>
             ~${pick.est_min} min <i class="dot"></i> ${(pick.last_read_page || pick.start_page) === pick.end_page ? 'p. ' + pick.end_page : 'pp. ' + (pick.last_read_page || pick.start_page) + '–' + pick.end_page}
           </div>
-          <h1 class="${(pick ? cleanChapterTitle(pick.title) : '').length > 36 ? 'long' : ''}">${esc(pick ? cleanChapterTitle(pick.title) : 'Add a folder of PDFs')}</h1>
+          <h1 class="${(pick ? cleanChapterTitle(pick.title) : '').length > 36 ? 'long' : ''}">${esc(pick ? cleanChapterTitle(pick.title) : 'Add a folder of books')}</h1>
           <p class="origin">${icon('book')}${esc(pick.book_title)}</p>
           ${firstLine ? `<p class="hook opening">“${esc(firstLine)}”</p>` : ''}
-          ${!matched && bookObj?.bookmark ? memoryLink(bookObj.bookmark) : ''}
-          ${!matched && !bookObj?.bookmark && lib.recalls.some(n => n.book_id === pick.book_id)
+          ${tomorrow}
+          ${!matched && !tomorrow && bookObj?.bookmark ? memoryLink(bookObj.bookmark) : ''}
+          ${!matched && !tomorrow && !bookObj?.bookmark && lib.recalls.some(n => n.book_id === pick.book_id)
             ? `<button id="lastNote" class="shelf-memory"><span>“${esc(lib.recalls.find(n => n.book_id === pick.book_id).transcript)}”</span><small>Your last note · See the original page</small></button>` : ''}
-          ${matched ? `<p class="match-reason">${esc(sittingReason(pick))}</p>` : ''}
+          ${matched ? `<p class="match-reason">${state.rec.loose ? 'None of your books use those words, but this comes closest. ' : ''}${esc(sittingReason(pick))}</p>` : ''}
           ${matched && pick.hook ? `<p class="hook">${esc(pick.hook)}</p>` : ''}
           <div class="actions">
             <button type="button" class="primary" id="heroReadBtn" data-open-ch="${esc(pick.id)}" data-book="${esc(pick.book_id)}" data-mode="${featMode}" data-resume-pg="${matched ? pick.start_page : pick.last_read_page || pick.start_page}">${primaryTxt}</button>
@@ -566,8 +544,21 @@ function renderShelfView(){
             <button type="button" class="link" id="heroChaptersBtn" data-open-book="${esc(pick.book_id)}">${chCount ? chCount + ' chapters' : 'Chapters'} ${icon('down')}</button>
           </div>
         </div>
-      </section>` : `<section class="wrap"><p class="shelf-detail" role="status">${matched || state.view === 'recommend' ? esc(state.rec?.reason || 'No match for this request. Try a longer time or a different topic.') : lib.books.length ? 'You’ve finished every book on this shelf.' : 'Add a folder or upload a PDF to begin.'}</p></section>`}
+      </section>` : state.view === 'recommend' ? `
+      <section class="wrap no-match-band">
+        <h2>${state.rec?.abstained ? 'Nothing on this shelf matches' : 'No chapter fits this request'}</h2>
+        <p class="shelf-detail" role="status">${esc(state.rec?.reason || 'Nothing on this shelf matches that request.')}</p>
+        <div class="no-match-actions">
+          ${state.rec?.filtered_matches?.length
+            ? `<button type="button" class="secondary" id="openFilteredMatchBtn">Open filtered files (${lib.filtered.length})</button>`
+            : lib.filtered?.length
+              ? `<button type="button" class="link" id="openFilteredMatchBtn">See filtered files (${lib.filtered.length})</button>`
+              : ''}
+          <button type="button" class="link" id="clearNoMatchBtn">Back to today’s pick</button>
+        </div>
+      </section>` : `<section class="wrap"><p class="shelf-detail" role="status">${lib.books.length ? 'You’ve finished every book on this shelf.' : 'Add a folder, PDF or EPUB to begin.'}</p></section>`}
     ${savedSitting()}
+    ${!matched ? unfinishedShelf(lib) : ''}
     <section class="wrap books">
       <div class="row">
         <h2>Your shelf</h2>
@@ -577,7 +568,7 @@ function renderShelfView(){
         </nav>
       </div>
       <div class="shelf-detail">
-        <span>${lib.books.length} books from ${lib.books.length + lib.filtered.length + lib.duplicates.length} PDFs</span>
+        <span>${lib.books.length} books from ${lib.books.length + lib.filtered.length + lib.duplicates.length} files</span>
         <button id="auditShelf">See what was filtered</button>
         ${lib.due.length ? `<button id="dueRead">Recall · ${esc(cleanChapterTitle(lib.due[0].chapter_title))}</button>` : ''}
       </div>
@@ -586,7 +577,7 @@ function renderShelfView(){
           const dm = displayBookMeta(b);
           return `
             <button type="button" class="book" data-open-book="${esc(b.id)}">
-              <span class="cover"><img alt="${esc(dm.title)}" src="${b.cover_url}" loading="lazy"></span>
+              <span class="cover" style="--pages:${b.pages}"><img alt="${esc(dm.title)}" src="${b.cover_url}" loading="lazy"></span>
               <span>
                 <span class="caption">${esc(dm.title)}</span>
                 <span class="author ${dm.isScan ? 'ocr-hint' : ''}">${esc(dm.author)}</span>
@@ -601,35 +592,68 @@ function renderShelfView(){
 function wireShelfEvents(){
   wireSitting();
   const current = state.lib.books.find(b => b.id === getHeroPick()?.pick.book_id);
-  $('#heroPlan')?.addEventListener('click', () => openPlanner(current));
+  wireUnfinished();
+  if(current) wireTomorrow(current);
+  $('#heroPlan')?.addEventListener('click', () => openPlanner(current, suggestedMinutes(current)));
   $('#lastNote')?.addEventListener('click', () => openSavedNote(state.lib.recalls.find(n => n.book_id === current.id)));
   $('#memoryLink')?.addEventListener('click', () => revisit(current.bookmark, current));
   $('#anotherPick')?.addEventListener('click', () => { state.rec.picks.push(state.rec.picks.shift()); render(); });
-  $('#auditShelf')?.addEventListener('click', openFolderDialog);
+  $('#auditShelf')?.addEventListener('click', () => openFolderDialog(true));
+  $('#openFilteredMatchBtn')?.addEventListener('click', () => openFolderDialog(true));
+  $('#clearNoMatchBtn')?.addEventListener('click', goHome);
   $('#dueRead')?.addEventListener('click', () => {
     const due = state.lib.due[0];
     openChapter(due.book_id, due.chapter_id, due.start_page, true);
   });
   $('#brandHomeBtn')?.addEventListener('click', goHome);
   $('#navLibBtn')?.addEventListener('click', goHome);
-  $('#navNotesBtn')?.addEventListener('click', openNotesDialog);
+  $('#navNotesBtn')?.addEventListener('click', () => openNotesDialog());
   $('#navUploadBtn')?.addEventListener('click', () => $('#quickUploadInp')?.click());
   $('#quickUploadInp')?.addEventListener('change', uploadSelection);
-  $('#folderBtn')?.addEventListener('click', openFolderDialog);
+  $('#folderBtn')?.addEventListener('click', () => openFolderDialog(false));
   $('#toggleListBtn')?.addEventListener('click', () => { state.listView = !state.listView; render(); });
-  $('#clearMoodBtn')?.addEventListener('click', goHome);
 
   const form = $('#moodForm');
   const inp = $('#moodInput');
-  inp?.addEventListener('input', () => {
-    state.query = inp.value;
-    form?.classList.toggle('filled', Boolean(state.query.trim()));
+  const setSearchBtnMode = (mode) => {
     const btn = form?.querySelector('button');
-    if(btn && btn.id === 'clearMoodBtn' && state.query.trim()){
+    if(!btn) return;
+    if(mode === 'clear'){
+      btn.id = 'clearMoodBtn';
+      btn.type = 'button';
+      btn.disabled = false;
+      btn.setAttribute('aria-label', 'Clear request');
+      btn.innerHTML = icon('x');
+    } else if(mode === 'idle'){
       btn.id = 'moodSubmitBtn';
       btn.type = 'submit';
+      btn.disabled = false;
+      btn.setAttribute('aria-label', 'Find a chapter');
+      btn.innerHTML = `<span class="desktop">⌘ K</span><span class="mobile">${icon('arrow')}</span>`;
+    } else {
+      btn.id = 'moodSubmitBtn';
+      btn.type = 'submit';
+      btn.disabled = false;
       btn.setAttribute('aria-label', 'Find a chapter');
       btn.innerHTML = icon('arrow');
+    }
+  };
+  form?.querySelector('button')?.addEventListener('click', (e) => {
+    if(e.currentTarget.id === 'clearMoodBtn'){
+      e.preventDefault();
+      goHome();
+    }
+  });
+  inp?.addEventListener('input', () => {
+    state.query = inp.value;
+    const trimmed = state.query.trim();
+    form?.classList.toggle('filled', Boolean(trimmed));
+    if(trimmed){
+      setSearchBtnMode('submit');
+    } else if(state.view === 'recommend'){
+      setSearchBtnMode('clear');
+    } else {
+      setSearchBtnMode('idle');
     }
   });
   form?.addEventListener('submit', async (e) => {
@@ -656,6 +680,7 @@ function wireShelfEvents(){
 }
 
 function goHome(){
+  if(state.reader) endSitting(state.reader, false);
   if(state.reader) progressSave.then(() => api('/api/library')).then(lib => {
     if(state.view === 'shelf' && !state.query && !dialog.open){ state.lib = lib; render(); }
   }).catch(err => toast(err.message));
@@ -675,7 +700,7 @@ function goHome(){
 }
 
 async function runRecommend(q){
-  if(state.loadingRec) return;
+  const reqId = (state.recReqId = (state.recReqId || 0) + 1);
   state.loadingRec = true;
   const sb = $('#moodSubmitBtn');
   if(sb){ sb.disabled = true; sb.textContent = 'Looking…'; }
@@ -683,22 +708,27 @@ async function runRecommend(q){
     const result = await api('/api/recommend', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ intent: q, wpm:localValue('wpm',220) }),
+      body: JSON.stringify({ intent: q, wpm:localValue('wpm',220),
+        shelf_paces:Object.fromEntries(state.lib.books.map(b => [b.shelf, readingPace(b)])) }),
     });
-    if(!$('#moodInput') || state.query.trim() !== q) return;
+    if(state.recReqId !== reqId || !$('#moodInput') || state.query.trim() !== q) return;
     state.rec = result;
     state.view = 'recommend';
     render();
   } catch(err){
-    toast(err.message);
+    if(state.recReqId === reqId) toast(err.message, 8000, () => runRecommend(q));
   } finally {
-    state.loadingRec = false;
-    if(sb?.isConnected){ sb.disabled = false; sb.innerHTML = icon('arrow'); }
+    if(state.recReqId === reqId){
+      state.loadingRec = false;
+      if(sb?.isConnected){ sb.disabled = false; sb.innerHTML = icon('arrow'); }
+    }
   }
 }
 
 /* ==================== DIALOGS (Chapters, Folder/Filtered, Notes) ==================== */
 function showDialog(title, bodyHtml){
+  if(state.reader){ interruptPace(state.reader); stopListening(); }
+  dialog.style.removeProperty('--cloth');
   dialog.innerHTML = `<div class="row"><h2>${esc(title)}</h2><button type="button" class="icon" id="dlgCloseBtn" aria-label="Close">${icon('x')}</button></div>${bodyHtml}`;
   $('#dlgCloseBtn')?.addEventListener('click', () => dialog.close());
   dialog.showModal();
@@ -733,15 +763,18 @@ async function openBookDialog(bookId){
       <div class="dialog-sub">${esc(book.author || book.shelf_label || '')}</div>
       ${state.lib.books.find(b => b.id === book.id)?.bookmark ? '<button id="bookMark" class="bookmark link">Revisit saved passage</button>' : ''}
       ${book.next_chapter_id ? `<button id="planBook" class="link">Plan a read · ~${pacedMinutes(book,book.remaining_minutes)} min left in book ${icon('arrow')}</button>` : '<p>Book finished</p>'}
-      ${book.completed_chapters ? `<div class="chapter-line"><i style="width:${100*book.completed_chapters/book.chapter_count}%"></i></div>` : ''}
+      <button id="bookNotes" class="link">${icon('quill')} Notebook &amp; personal edition</button>
+      ${book.completed_chapters ? `<div class="chapter-line" style="--n:${book.chapter_count}"><i style="width:${100*book.completed_chapters/book.chapter_count}%"></i></div>` : ''}
       <div style="margin-top:10px">${chHtml}</div>
       <div class="dialog-foot">
         ${ocrBtn}
         <button type="button" class="link" id="dlgHideBtn" style="color:var(--muted)">Not a book</button>
       </div>
     `);
+    $('#bookNotes').onclick = () => openNotebook(book);
+    dress(book, dialog);
     $('#bookMark')?.addEventListener('click', () => revisit(state.lib.books.find(b => b.id === book.id).bookmark, book));
-    $('#planBook')?.addEventListener('click', () => openPlanner(book));
+    $('#planBook')?.addEventListener('click', () => openPlanner(book, suggestedMinutes(book)));
     dialog.querySelectorAll('[data-pick-ch]').forEach(b => {
       b.addEventListener('click', () => { dialog.close(); openChapter(book.id, b.dataset.pickCh); });
     });
@@ -772,17 +805,18 @@ async function openBookDialog(bookId){
   } catch(err){ toast(err.message); }
 }
 
-function openFolderDialog(){
+function openFolderDialog(focusFiltered = false){
   const lib = state.lib;
+  const matchedFilteredIds = new Set((state.rec?.filtered_matches || []).map(m => m.id));
   const macDesc = state.macFolders.length
     ? `${state.macFolders.join(' and ')} — read-only`
     : 'Books ≥ 15 pages, decoys filtered out automatically';
   const filteredHtml = lib?.filtered?.length ? `
-    <div class="audit-sec">
+    <div class="audit-sec" id="filteredAuditSec">
       <div class="dialog-sub" style="margin-bottom:6px;font-weight:600;color:var(--ink)">Filtered out (${lib.filtered.length})</div>
       ${lib.filtered.map(f => `
-        <div class="audit-row">
-          <div><strong>${esc(f.title)}</strong><small>${esc(f.filename)} · ${f.pages}p</small></div>
+        <div class="audit-row ${matchedFilteredIds.has(f.id) ? 'is-matched' : ''}">
+          <div><strong>${esc(f.title)}</strong><small>${esc(f.filter_reason || 'Reference document')} · ${esc(f.filename)} · ${f.pages}p</small></div>
           <button type="button" class="secondary" style="min-height:34px;padding:0 12px;font-size:13px" data-restore="${esc(f.id)}">Add to shelf</button>
         </div>
       `).join('')}
@@ -804,12 +838,12 @@ function openFolderDialog(){
     </form>`;
 
   showDialog('Reading folder', `
-    <p>${state.publicMode ? 'This demo stores uploads temporarily. Use non-sensitive PDFs. Install Folio locally to keep your library.' : 'Folio never moves or renames your PDFs. Live sorting sends filenames and short excerpts to Sarvam.'}</p>
+    <p>${state.publicMode ? 'The demo deletes your shelf seven days after your last visit. Use non-sensitive books. Install Folio locally to keep your library.' : 'Folio never moves or renames your files. Live sorting sends filenames and short excerpts to Sarvam.'}</p>
     <button type="button" class="folder-btn" id="uploadPdfBtn">
-      <strong>Add PDFs</strong>
-      <span>Select one or more files · 15 MB each. Sarvam receives excerpts for sorting and chapter detection.</span>
+      <strong>Add PDFs or EPUBs</strong>
+      <span>Select one or more DRM-free books · 15 MB each. Sarvam receives excerpts for sorting and chapter detection.</span>
     </button>
-    <input type="file" id="uploadPdfInp" class="upload-input" accept="application/pdf,.pdf" multiple>
+    <input type="file" id="uploadPdfInp" class="upload-input" accept="application/pdf,.pdf,application/epub+zip,.epub" multiple>
     ${localControls}
     <button type="button" class="folder-btn" id="scanDemoBtn">
       <strong>Curated demo shelf</strong>
@@ -838,6 +872,9 @@ function openFolderDialog(){
       render();
     });
   });
+  if(focusFiltered === true){
+    setTimeout(() => $('#filteredAuditSec')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 20);
+  }
 }
 
 async function runScan(payload){
@@ -855,30 +892,7 @@ async function runScan(payload){
     const st = res.scan_stats;
     toast(`Found ${st.books_found} books, filtered ${st.filtered_out} non-books.`);
     render();
-  } catch(err){ toast(err.message); }
-}
-
-function openNotesDialog(){
-  const recs = state.lib?.recalls || [];
-  const body = recs.length
-    ? `<div class="dialog-sub">${state.publicMode ? 'Demo notes are temporary. Open a note to download it.' : 'Saved as Markdown in ' + esc((state.lib?.memory_dir || '').replace(/^\/Users\/[^/]+/, '~'))}</div>
-       <div style="margin-top:10px">
-         ${recs.map((r, i) => `
-           <button type="button" class="choice" data-open-note="${i}">
-             <span>${esc(cleanChapterTitle(r.chapter_title))}</span>
-             <small>${esc(r.book_title.slice(0, 22))}</small>
-           </button>
-         `).join('')}
-       </div>`
-    : `<p>Close the book and jot down what stayed with you. Your notes will appear here.</p>`;
-  showDialog('Reading notes', body);
-  dialog.querySelectorAll('[data-open-note]').forEach(b => {
-    b.addEventListener('click', () => {
-      const rec = recs[Number(b.dataset.openNote)];
-      dialog.close();
-      openSavedNote(rec);
-    });
-  });
+  } catch(err){ toast(err.message, 8000, () => runScan(payload)); }
 }
 
 function makeReaderState(book, chapter, startP, { clean = false, recapOpen = false } = {}){
@@ -891,6 +905,7 @@ function makeReaderState(book, chapter, startP, { clean = false, recapOpen = fal
     clean,
     cleanPages: {},
     translations: {}, // keyed by `${chapter.id}:${page}:${langCode}`
+    translationSources: {}, // same key: the English paragraph behind each translated one
     translatingKey: '',
     pageBlocks: {}, // keyed by page number -> { blocks, crux_idx }
     selectedBlockIdx: null,
@@ -964,7 +979,11 @@ function translationCacheKey(chapterId, page, langCode){
 }
 
 async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = false, sitting = null, source = null){
+  const newSitting = !state.reader;
+  if(newSitting && !startInRecall && !source
+    && askBeforeReading(bookId, chapterId, jumpPage, () => openChapter(bookId, chapterId, jumpPage, false, sitting))) return;
   stopRecapAudio();
+  stopListening();
   try{
     const book = await api(`/api/books/${bookId}`);
     const ch = book.chapters.find(c => c.id === chapterId) || book.chapters[0];
@@ -975,8 +994,8 @@ async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = f
     const isMobile = matchMedia('(max-width:680px)').matches;
     const hasPrior = ch.idx > 1 || startP > ch.start_page;
     state.reader = makeReaderState(book, ch, startP, {
-      clean: !source && localValue('clean', isMobile && !book.needs_ocr),
-      recapOpen: hasPrior && !source,
+      clean: source ? !!(book.needs_ocr && source.block_idx != null) : (isEpub(book) ? localValue('epubClean', true) : localValue('clean', isMobile && !book.needs_ocr)),
+      recapOpen: hasPrior && !source && newSitting,
     });
     state.draft = ''; state.started = 0; state.elapsed = 0;
     state.challenge = null;
@@ -984,6 +1003,7 @@ async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = f
     state.reader.stopPage = sitting?.end_page || ch.end_page;
     state.reader.source = source;
     state.reader.review = startInRecall;
+    if(!startInRecall && !source) startSitting(state.reader, sitting);
     if(startInRecall){
       const due = state.lib.due.find(d => d.chapter_id === ch.id);
       state.reader.firstPage = due?.start_page || ch.start_page;
@@ -1001,7 +1021,7 @@ async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = f
     scrollTo(0, 0);
     if(!startInRecall){
       fetchPageBlocks(startP);
-      if(hasPrior && !source) fetchRecap();
+      if(state.reader.recapOpen) fetchRecap();
       if(state.reader.clean){
         fetchReflow();
         if(state.readLang !== 'en-IN') fetchPageTranslation(startP, state.readLang);
@@ -1015,9 +1035,11 @@ function changeReaderPage(newPage){
   if(!r) return;
   const clamped = Math.max(r.chapter.start_page, Math.min(r.chapter.end_page, newPage));
   if(clamped === r.page) return;
-  countPage(r);
+  if(clamped === r.page + 1) countPage(r);
+  else interruptPace(r);
   closeUnfoldedMargin();
   r.page = clamped;
+  if(matchMedia('(max-width:900px)').matches) r.recapOpen = false; // Above the page here, so show it once.
   r.firstPage = Math.min(r.firstPage, clamped);
   if(clamped > r.stopPage) r.stopPage = r.chapter.end_page;
   if(!r.source && !r.chapter.completed_at && !r.review) persistPageProgress(r.chapter.id, r.page);
@@ -1035,8 +1057,9 @@ async function fetchPageBlocks(pageNum){
   if(!r || r.pageBlocks[pageNum]) return;
   try{
     const res = await api(`/api/chapters/${encodeURIComponent(r.chapter.id)}/blocks?page=${pageNum}`);
+    if(!res.blocks.length && r.ocrPages?.[pageNum]) res.blocks = r.ocrPages[pageNum];
     r.pageBlocks[pageNum] = res;
-    if(r.page === pageNum && r.clean) measurePage(r, res.blocks.map(b=>b.text));
+    if(state.reader === r && r.page === pageNum && r.clean) measurePage(r, res.blocks.map(b=>b.text));
     if(state.view === 'reader' && state.reader === r && r.page === pageNum) render();
   } catch(_){
     r.pageBlocks[pageNum] = { blocks: [], crux_idx: null };
@@ -1057,6 +1080,7 @@ async function fetchPageTranslation(pageNum, langCode){
       body: JSON.stringify({ target_language: langCode, source_language: 'en-IN', page: pageNum }),
     });
     r.translations[tKey] = res.translated_text;
+    r.translationSources[tKey] = res.sources;
   } catch(err){
     if(state.reader === r && r.page === pageNum && state.readLang === langCode) state.readLang = 'en-IN';
     toast(err.message);
@@ -1069,6 +1093,8 @@ async function fetchPageTranslation(pageNum, langCode){
 async function unfoldParagraph(blockIdx, paragraphText){
   const r = state.reader;
   if(!r || !paragraphText) return;
+  interruptPace(r);
+  stopListening();
   stopRecapAudio();
   const pageNum = r.page;
   const langCode = state.readLang;
@@ -1110,6 +1136,12 @@ async function unfoldParagraph(blockIdx, paragraphText){
       }
     }
   } catch(err){
+    if(state.reader === r && r.unfoldReqId === reqId && r.clean && langCode !== 'en-IN'){
+      r.unfolding = false;
+      r.unfolded = {gloss: ''}; // The original is already on screen; only the note failed.
+      if(state.view === 'reader') render();
+      return;
+    }
     toast(err.message);
     if(state.reader === r && r.unfoldReqId === reqId){
       r.unfolding = false;
@@ -1123,7 +1155,7 @@ async function unfoldParagraph(blockIdx, paragraphText){
 function scrollMobileUnfoldIntoView(){
   if(matchMedia('(max-width:680px)').matches){
     setTimeout(() => {
-      $('#unfoldMobileCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      $(state.reader?.clean || innerHeight < 720 ? '.prose-para.active,.para-hit.active' : '#unfoldMobileCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }, 30);
   }
 }
@@ -1176,9 +1208,13 @@ async function toggleUnfoldAudio(){
 
 async function fetchRecap(){
   const r = state.reader;
-  if(!r || r.recapData) return;
+  const lang = state.readLang;
+  if(!r || (r.recapData && r.recapLang === lang)) return;
   try{
-    r.recapData = await api(`/api/chapters/${r.chapter.id}/recap?page=${r.firstPage}`, { method: 'POST' });
+    const recap = await api(`/api/chapters/${r.chapter.id}/recap?page=${r.firstPage}&language_code=${lang}`, { method: 'POST' });
+    if(lang !== state.readLang) return;
+    r.recapData = recap;
+    r.recapLang = lang;
     if(state.view === 'reader' && state.reader === r) render();
   } catch(err){ toast(err.message); }
 }
@@ -1190,6 +1226,10 @@ async function fetchReflow(){
   r.cleanPages[page] = null;
   try{
     const res = await api(`/api/chapters/${r.chapter.id}/text?page=${page}`);
+    if(res.ocr_blocks){
+      (r.ocrPages ||= {})[page] = res.ocr_blocks;
+      if(!r.pageBlocks[page]?.blocks.length) r.pageBlocks[page] = {blocks:res.ocr_blocks};
+    }
     r.cleanPages[page] = res.text.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
     if(state.view === 'reader' && state.reader === r && r.page === page) render();
   } catch(err){
@@ -1214,7 +1254,7 @@ function renderReaderView(){
     : (r.recapData?.bullets || []).map(b => ({ lead: '', body: b }));
 
   const langObj = state.languages.find(l => l.code === state.readLang) || state.languages[0];
-  const unfoldHeading = state.readLang === 'en-IN' ? 'Closer look' : `In ${langObj.native}`;
+  const unfoldHeading = state.readLang === 'en-IN' ? 'Closer look' : r.clean ? 'Original' : `In ${langObj.native}`;
 
   const pager = `
     <nav class="pager">
@@ -1228,47 +1268,54 @@ function renderReaderView(){
   ).join('');
 
   const tools = `
+    <button type="button" id="listenBook" class="icon" title="Listen to this page" aria-label="Listen to this page">${icon('speaker')}</button>
     ${!showLeftMargin ? `<button type="button" class="desktop" id="showRecapBtn">Previously</button>` : ''}
     <select id="langSel" class="lang-select" aria-label="Reading language">${langOpts}</select>
     <button type="button" id="toggleCleanBtn" aria-label="Toggle clean text">
-      <span class="desktop">${r.clean ? 'Original PDF' : 'Clean text'}</span>
-      <span class="mobile">${r.clean ? 'PDF' : 'Text'}</span>
+      <span class="desktop">${r.clean ? (isEpub(r.book) ? 'Page layout' : 'Original PDF') : 'Clean text'}</span>
+      <span class="mobile">${r.clean ? (isEpub(r.book) ? 'Page' : 'PDF') : 'Text'}</span>
     </button>
     <button id="appearance" aria-label="Reading settings">Aa</button>
     <button type="button" class="link" id="openRecallBtn">Recall</button>`;
 
   const u = r.unfolded;
   // Rule 12: show crisp technical-term-preserving translation in Indian-language mode (zero duplicate wall), or 2-sentence gloss in English mode
-  const unfoldInnerHtml = r.unfolding && !u
+  const showsOriginal = r.clean && state.readLang !== 'en-IN' && isUnfoldActive;
+  const unfoldInnerHtml = showsOriginal
+    ? `<p class="unfold-trans" lang="en">${esc(r.selectedParagraphText)}</p>
+       ${u?.gloss && u.model !== 'offline' ? `<p class="unfold-gloss">${esc(u.gloss)}</p>` : r.unfolding ? '<p class="recap-loading" style="color:var(--muted)">Adding a note…</p>' : ''}`
+    : r.unfolding && !u
     ? `<p class="recap-loading" style="color:var(--muted)">Unfolding passage…</p>`
     : u
       ? `${u.translated_paragraph
             ? `<p class="unfold-trans">${esc(u.translated_paragraph)}</p>`
             : `<p class="unfold-gloss">${esc(u.gloss)}</p>`}
-         ${u.anchor_terms?.length ? `<div class="unfold-terms">${u.anchor_terms.map(esc).join(' &middot; ')}</div>` : ''}`
+         ${u.anchor_terms?.length && r.book.shelf !== 'fiction_narrative' ? `<div class="unfold-terms">${u.anchor_terms.map(esc).join(' &middot; ')}</div>` : ''}`
       : '';
 
+  if(r.source?.passage && r.source.page === r.page && !r.source.annotation){
+    const current = r.pageBlocks[r.page]?.blocks.find(b => b.text === r.source.passage);
+    if(current) r.source.block_idx = current.idx;
+  }
   const mark = state.lib.books.find(b => b.id === r.book.id)?.bookmark;
   const pinned = mark?.page === r.page && mark?.block_idx === r.selectedBlockIdx;
   const bookmarkButton = r.pageBlocks[r.page]?.blocks[r.selectedBlockIdx] ?
     `<button class="bookmark link" data-bookmark>${icon('mark')}${pinned ? 'Remove bookmark' : 'Keep this passage'}</button>` : '';
   const recapAside = isUnfoldActive
     ? `<aside class="recap unfold-aside" aria-live="polite">
-        <div class="spot">${artHtml}</div>
         <h2>${esc(unfoldHeading)}</h2>
         ${unfoldInnerHtml}${bookmarkButton}
         <div class="recap-foot">
-          ${u ? `<button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenUnfoldBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button>` : ''}
+          ${u?.gloss || u?.translated_paragraph ? `<button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenUnfoldBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button>` : ''}
           <button type="button" class="link" id="closeUnfoldBtn">Return to text ${icon('x')}</button>
         </div>
       </aside>`
     : r.recapOpen
       ? `<aside class="recap">
-          <div class="spot">${artHtml}</div>
           <h2>Previously</h2>
           ${!r.recapData
-            ? `<p class="recap-loading" style="color:var(--muted)">Preparing brief recap…</p>`
-            : beats.map(b => {
+            ? `<p class="recap-loading" style="color:var(--muted)">Looking back…</p>`
+            : beats.every(b => !b.lead) ? `<p>${esc(beats.map(b => b.body).join(' '))}</p>` : beats.map(b => {
                 const lead = (b.lead || '').trim();
                 const body = (b.body || '').trim();
                 const showLead = lead && !body.toLowerCase().startsWith(lead.toLowerCase());
@@ -1288,38 +1335,44 @@ function renderReaderView(){
         <button type="button" class="link" id="closeUnfoldMobBtn">Close ${icon('x')}</button>
       </div>
       ${unfoldInnerHtml}${bookmarkButton}
-      ${u ? `<div class="recap-foot" style="margin-top:12px"><button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenUnfoldMobBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button></div>` : ''}
+      ${u?.gloss || u?.translated_paragraph ? `<div class="recap-foot" style="margin-top:12px"><button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenUnfoldMobBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button></div>` : ''}
     </section>` : '';
 
-  const pageBlocks = r.pageBlocks[r.page]?.blocks || [];
+  const pageBlocks = (r.pageBlocks[r.page]?.blocks || []).filter(b => r.clean || !b.ocr);
   let pageBody = '';
   if(r.clean){
     const isTranslated = state.readLang !== 'en-IN';
     const tKey = translationCacheKey(ch.id, r.page, state.readLang);
     if(isTranslated && (r.translatingKey === tKey || !r.translations[tKey])){
-      pageBody = `<article class="prose"><p style="color:var(--muted)">Translating page ${r.page} into ${esc(langObj.native)}…</p></article>`;
+      pageBody = `<article class="prose" style="--before:${rel - 1};--after:${total - rel}"><p style="color:var(--muted)">Translating page ${r.page} into ${esc(langObj.native)}…</p></article>`;
     } else {
       const displayParas = isTranslated
         ? (r.translations[tKey] || '').split(/\n{2,}/).map(s => s.trim()).filter(Boolean)
         : (r.cleanPages[r.page] || []);
       const fallbackParas = displayParas.length ? displayParas : pageBlocks.map(b => b.text);
       if(!fallbackParas.length){
-        pageBody = `<article class="prose"><p style="color:var(--muted)">${r.cleanPages[r.page] ? 'No text on this page. Switch to the PDF to see the original.' : 'Preparing clean text…'}</p></article>`;
+        pageBody = `<article class="prose" style="--before:${rel - 1};--after:${total - rel}"><p style="color:var(--muted)">${r.cleanPages[r.page] ? 'No text on this page. Switch to page layout to see the original.' : 'Preparing clean text…'}</p></article>`;
       } else {
         let bodyIdx = 0;
-        const parasHtml = fallbackParas.map((p) => {
-          const isShortHeading = !isTranslated && p.length < 80 && !/[.!?][”’"')]*\s*$/.test(p);
+        const sources = isTranslated ? r.translationSources[tKey] || pageBlocks.map(b => b.text) : fallbackParas;
+        const parasHtml = fallbackParas.map((p, i) => {
+          const src = sources[i] || '';
+          const isShortHeading = src && i < fallbackParas.length - 1 && /\p{L}/u.test(src) && !src.includes('\n') && !pageBlocks.some(b => b.text === src) && src.length < 80 && !/^[a-z"“‘’'—]|[.!?।॥。！？,;:—–-][”’"')]*\s*$/.test(src);
           if(isShortHeading){
             return `<h3 class="prose-heading">${esc(p)}</h3>`;
           }
-          const bIdx = isTranslated ? bodyIdx++ : pageBlocks.findIndex(b => b.text === p);
-          if(bIdx < 0 || !pageBlocks[bIdx]) return `<p class="prose-para-static">${esc(p)}</p>`;
-          const srcText = pageBlocks[bIdx]?.text || p;
+          let bIdx = pageBlocks.findIndex((b,n) => n >= bodyIdx && b.text === src);
+          if(bIdx >= 0) bodyIdx = bIdx + 1;
+          else if(src && r.pageBlocks[r.page]) bIdx = 1000 + i; // Readable and tappable, with no place on the PDF page to mark.
+          else return `<p class="prose-para-static">${esc(p)}</p>`;
+          const srcText = src;
           const isCrux = Boolean(pageBlocks[bIdx]?.is_crux);
-          const isActive = r.selectedBlockIdx === bIdx;
+          const isActive = r.selectedBlockIdx === bIdx || (r.source?.page === r.page && r.source.block_idx === bIdx);
           return `<p class="prose-para ${isActive ? 'active' : ''} ${isCrux ? 'is-crux' : ''}" tabindex="0" role="button" data-clean-bidx="${bIdx}" data-src-para="${esc(srcText)}">${esc(p)}</p>`;
         }).join('');
-        pageBody = `<article class="prose">${parasHtml}</article>`;
+        const continuesText = (!isTranslated && !r.source && r.page === r.stopPage) ? (r.pageBlocks[r.page]?.continues || '') : '';
+        const continuesHtml = continuesText ? `<p class="prose-continues" aria-label="Sentence ending from next page">${esc(continuesText)}</p>` : '';
+        pageBody = `<article class="prose" style="--before:${rel - 1};--after:${total - rel}">${parasHtml}${continuesHtml}</article>`;
       }
     }
   } else {
@@ -1334,7 +1387,7 @@ function renderReaderView(){
         aria-pressed="${r.selectedBlockIdx === b.idx}"
         style="left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%"></button>`).join('');
     pageBody = `
-      <div class="page">
+      <div class="page" style="--before:${rel - 1};--after:${total - rel}">
         <img class="page-sheet" src="/api/books/${encodeURIComponent(r.book.id)}/page/${r.page}?dpi=175" alt="Page ${r.page}">
         ${hlHtml}
         ${hitsHtml}
@@ -1350,7 +1403,11 @@ function renderReaderView(){
   return `
     <div class="shell" data-theme="${esc(localValue('theme','paper'))}" style="--size:${Number(localValue('size',20))}px;--leading:${Number(localValue('leading',1.65))}">
       <header class="tool">
-        <div class="path"><button type="button" class="link" id="readerBackBtn" aria-label="Back to library">${icon('back')}<span class="desktop">Library</span></button></div>
+        <div class="path"><button type="button" class="link" id="readerBackBtn" aria-label="Back to library">${icon('back')}<span class="desktop">Library</span></button>
+          <button class="icon" id="contents" aria-label="Contents and search" title="Contents and search">${icon('list')}</button>
+          <button class="icon" id="openNotebook" aria-label="Notebook" title="Notebook">${icon('quill')}</button>
+          <button class="icon" id="focusMode" aria-label="Focus mode" title="Focus mode (F)" aria-pressed="${!!r.focus}">${icon('focus')}</button>
+        </div>
         ${pager}
         <nav>${tools}</nav>
       </header>
@@ -1362,6 +1419,7 @@ function renderReaderView(){
           ${mobileUnfoldCard}
           <div class="row bottom">
             ${!r.recapOpen && !isUnfoldActive ? `<button type="button" class="mobile" id="showRecapMobBtn">Previously</button>` : ''}
+            ${!r.source && r.page < r.stopPage ? '<button class="link" id="pauseHere">Pause here</button>' : ''}
             ${bottomAction}
           </div>
         </div>
@@ -1407,6 +1465,7 @@ function wireReaderEvents(){
 
   document.querySelectorAll('.prose-para').forEach(el => {
     const activate = () => {
+      if(!window.getSelection().isCollapsed) return;
       const idx = Number(el.dataset.cleanBidx);
       if(r.selectedBlockIdx === idx){ doCloseUnfold(); return; }
       const srcPara = el.dataset.srcPara || el.textContent || '';
@@ -1421,6 +1480,7 @@ function wireReaderEvents(){
   $('#langSel')?.addEventListener('change', (e) => {
     stopRecapAudio();
     state.readLang = e.target.value;
+    if(r.recapOpen) fetchRecap();
     if(r.selectedBlockIdx !== null && r.selectedParagraphText){
       unfoldParagraph(r.selectedBlockIdx, r.selectedParagraphText);
       if(r.clean && state.readLang !== 'en-IN') fetchPageTranslation(r.page, state.readLang);
@@ -1439,7 +1499,7 @@ function wireReaderEvents(){
   $('#toggleCleanBtn')?.addEventListener('click', () => {
     r.clean = !r.clean;
     render();
-    keepLocal('clean', r.clean);
+    keepLocal(isEpub(r.book) ? 'epubClean' : 'clean', r.clean);
     if(r.clean){
       fetchReflow();
       if(state.readLang !== 'en-IN') fetchPageTranslation(r.page, state.readLang);
@@ -1448,6 +1508,7 @@ function wireReaderEvents(){
   const goRecall = () => { closeUnfoldedMargin(); stopRecapAudio(); state.challenge = null; state.inputMode = 'text'; state.view = 'recall_input'; render(); scrollTo(0,0); };
   $('#openRecallBtn')?.addEventListener('click', goRecall);
   $('#bottomRecallBtn')?.addEventListener('click', goRecall);
+  alignNote();
   // Preload next PDF page silently
   if(r.page < r.chapter.end_page){
     const pre = new Image();
@@ -1528,10 +1589,9 @@ function renderRecallInputView(){
       <nav><button type="button" id="skipRecallBtn">${task ? 'Skip check' : 'Skip recall'}</button></nav>
     </header>
     <main class="paper">
-      ${artHtml}
       <section class="pad ${task ? 'second' : ''}">
         <div class="context row">
-          <span class="cover"><img alt="" src="${r.book.cover_url}"></span>
+          ${jacket(r.book, r.book.pages, r.firstPage, r.page)}
           <div>
             <strong>${task ? 'The Second Thought' : esc(cleanChapterTitle(ch.title))}</strong>
             <small>Chapter ${ch.idx || 1} · ${r.firstPage === r.page ? 'p. ' + r.page : 'pp. ' + r.firstPage + '–' + r.page}</small>
@@ -1544,11 +1604,12 @@ function renderRecallInputView(){
           <p class="before">Before · “${esc(task.prior_note_summary)}”</p>
           <p class="situation">${esc(task.scenario)}</p>
           <h1>${esc(task.question)}</h1>` : '<h1>What stayed with you?</h1>'}
+        ${state.publicMode ? '<p class="keep-hint">The demo keeps your notes for seven days. You can download yours after this.</p>' : ''}
         <textarea id="recallText" class="ruled" placeholder="${task ? 'Explain your choice in a sentence…' : r.book.shelf === 'fiction_narrative' ? 'A scene, a line, a choice someone made…' : 'Try explaining it to a friend, from memory…'}" aria-label="${task ? 'Your answer' : 'Your recall'}">${esc(state.draft)}</textarea>
         <div class="actions">
           ${task && state.lib.live_api_configured !== false ? `<button type="button" class="link" id="listenRecapBtn">${icon('speaker')}Listen</button>` : ''}
           <button type="button" class="link ${state.recording ? 'speak-active' : ''}" id="speakBtn">${icon('mic')}<span id="speakLbl">${state.recording ? 'Stop recording' : 'Speak'}</span></button>
-          <button type="button" class="primary" id="checkRecallBtn">${state.grading ? 'Checking…' : `Check ${task ? 'answer' : 'recall'} ${icon('arrow')}`}</button>
+          <button type="button" class="primary" id="checkRecallBtn">${state.grading ? 'Checking…' : `${task ? 'Check answer' : r.book.shelf === 'fiction_narrative' ? 'Look back at the page' : 'Check recall'} ${icon('arrow')}`}</button>
         </div>
         <p role="status" class="status" id="recallStatus"></p>
       </section>
@@ -1651,7 +1712,7 @@ async function submitRecall(){
     scrollTo(0, 0);
   } catch(err){
     if($('#recallStatus')) $('#recallStatus').textContent = err.message;
-    if(btn){ btn.disabled = false; btn.innerHTML = `Check ${state.challenge ? 'answer' : 'recall'} ${icon('arrow')}`; }
+    if(btn){ btn.disabled = false; btn.innerHTML = `${state.challenge ? 'Check answer' : reader.book.shelf === 'fiction_narrative' ? 'Look back at the page' : 'Check recall'} ${icon('arrow')}`; }
   } finally {
     state.grading = false;
   }
@@ -1713,7 +1774,7 @@ function renderRecallReviewView(){
   const story = r.book.shelf === 'fiction_narrative';
   const nextId = state.lib.books.find(b => b.id === r.book.id)?.next_chapter_id;
   const canAdvance = nextId && nextId !== ch.id && ch.completed_at;
-  const headingSub = story ? (missed.length === 1 ? 'A line to revisit' : 'Lines to revisit') : missed.length === 1 ? 'One detail to revisit' : missed.length > 1 ? 'Two details to revisit' : 'Nothing major missed';
+  const headingSub = missed[0]?.asked ? 'The part you forgot' : story ? (missed.length === 1 ? 'A line to revisit' : 'Lines to revisit') : missed.length === 1 ? 'One detail to revisit' : missed.length > 1 ? 'Two details to revisit' : 'Nothing major missed';
 
   return `
     <header class="tool">
@@ -1722,7 +1783,7 @@ function renderRecallReviewView(){
         <span>${esc(cleanChapterTitle(ch.title))}</span>
       </div>
       <nav>
-        <button type="button" class="link" id="exportMdBtn">Save Markdown ${icon('down')}</button>
+        <button type="button" class="link" id="exportMdBtn">Download note ${icon('down')}</button>
       </nav>
     </header>
     <main class="review">
@@ -1735,14 +1796,15 @@ function renderRecallReviewView(){
         <h2>What you noticed now</h2>
         <p class="quote">“${esc(state.draft)}”</p>
         <p class="verdict">${esc(res.verdict_note)}</p>
-        <div class="review-meta">${res.passed ? `Saved for review · Next review in ${res.next_review_days} days` : 'Next review tomorrow'}</div>
+        <div class="review-meta">${state.publicMode ? 'Kept for seven days. Download it to keep it for good.' : res.passed ? `Saved · Next review in ${res.next_review_days} days` : 'Next review tomorrow'}</div>
         <div class="actions">
           <button type="button" class="link" id="doneLibBtn">Back to library ${icon('arrow')}</button>
           <button type="button" class="primary" id="continueBtn">Continue reading ${icon('arrow')}</button>
         </div>` : `
-        <div class="tag">${icon('mark')}Your recall</div>
+        <div class="tag">${icon('mark')}${story ? 'What stayed with you' : 'Your recall'}</div>
         <h1>${esc(headline)}</h1>
         <p class="quote">“${esc(state.draft)}”</p>
+        ${res.nailed?.length ? `<h2>You remembered</h2><ul class="nailed">${res.nailed.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
         ${missed.length ? `
           <h2>${headingSub}</h2>
           ${missed.map((m, i) => `
@@ -1768,7 +1830,7 @@ function renderRecallReviewView(){
               </span>
             </button>
           </div>` : ''}
-        <div class="review-meta">Saved for review · ${res.next_review_at ? new Date(res.next_review_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : res.next_review_days === 1 ? 'Next review tomorrow' : `Next review in ${res.next_review_days} days`}</div>
+        <div class="review-meta">${state.publicMode ? 'Kept for seven days. Download it to keep it for good.' : 'Saved · ' + (res.next_review_at ? new Date(res.next_review_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : res.next_review_days === 1 ? 'Next review tomorrow' : `Next review in ${res.next_review_days} days`)}</div>
         <div class="actions">
           ${canAdvance ? `
             <button type="button" class="link" id="doneLibBtn">Back to library</button>
@@ -1862,6 +1924,7 @@ function downloadMarkdownNote(){
     ...('passed' in res ? [res.passed ? '### Verified Transfer' : '### The Second Thought', '', `> ${res.prior_transcript}`, '', res.verdict_note, ''] : []),
     `> ${state.draft}`,
     '',
+    ...(res.nailed?.length ? ['## You remembered', '', ...res.nailed.map(n => `- ${n}`), ''] : []),
     ...(res.missed || []).flatMap(m => r.book.shelf === 'fiction_narrative' && m.quote
       ? [`## A line to revisit (p. ${m.page})`, '', `> ${m.quote}`, '']
       : [`## ${m.lead || 'Detail'} (p. ${m.page})`, '', m.point || '', m.quote ? `> “${m.quote}”` : '', '']),
@@ -1877,6 +1940,15 @@ function downloadMarkdownNote(){
 /* ==================== GLOBAL KEYBOARD & INIT ==================== */
 document.addEventListener('keydown', (e) => {
   if(dialog.open) return;
+  if(state.view === 'reader' && !e.target.matches('input,textarea,select,[contenteditable=true]')){
+    if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f'){
+      e.preventDefault(); openContents(state.reader, true); return;
+    }
+    if((e.key === 'Escape' && state.reader.focus) ||
+       (e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey && !e.altKey)){
+      e.preventDefault(); $('#focusMode').click(); return;
+    }
+  }
   if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){
     e.preventDefault();
     if(state.view !== 'shelf' && state.view !== 'recommend') goHome();
@@ -1886,7 +1958,8 @@ document.addEventListener('keydown', (e) => {
   if(e.key === 'Escape'){
     if(state.view === 'recall' || state.view === 'recall_input') returnToReader();
     else if(state.view === 'reader'){
-      if(state.reader?.selectedBlockIdx !== null){ closeUnfoldedMargin(); render(); }
+      if($('#listenBar')) stopListening();
+      else if(state.reader?.selectedBlockIdx !== null){ closeUnfoldedMargin(); render(); }
       else { goHome(); }
     }
     return;
@@ -1912,11 +1985,11 @@ async function init(){
     if(Array.isArray(h.languages) && h.languages.length) state.languages = h.languages;
     render();
   } catch(err){
-    toast(err.message);
+    toast(err.message, 8000, () => init());
   }
 }
 
-init();
+document.addEventListener('DOMContentLoaded', init);
 </script>
 </body>
 </html>

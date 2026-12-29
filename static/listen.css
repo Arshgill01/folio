@@ -1,0 +1,456 @@
+/* Sentence-synchronized Read Aloud for Folio — Illustrated Literary Edition */
+
+::highlight(folio-listen-current) {
+  background-color: rgba(237, 205, 134, 0.46);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(167, 66, 38, 0.56);
+  text-decoration-thickness: 1.5px;
+}
+
+::highlight(folio-listen-resting) {
+  background-color: rgba(237, 205, 134, 0.25);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(167, 66, 38, 0.68);
+  text-decoration-thickness: 2px;
+}
+
+:root[data-listen-theme="wheat"]::highlight(folio-listen-current) {
+  background-color: rgba(212, 152, 68, 0.36);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(145, 52, 26, 0.62);
+  text-decoration-thickness: 1.5px;
+}
+
+:root[data-listen-theme="wheat"]::highlight(folio-listen-resting) {
+  background-color: rgba(212, 152, 68, 0.2);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(145, 52, 26, 0.72);
+  text-decoration-thickness: 2px;
+}
+
+:root[data-listen-theme="night"]::highlight(folio-listen-current) {
+  background-color: rgba(239, 167, 134, 0.28);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(239, 167, 134, 0.8);
+  text-decoration-thickness: 1.5px;
+}
+
+:root[data-listen-theme="night"]::highlight(folio-listen-resting) {
+  background-color: rgba(239, 167, 134, 0.16);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(239, 167, 134, 0.85);
+  text-decoration-thickness: 2px;
+}
+
+/* Toolbar #listenBook button states & saved-place indicator */
+#listenBook {
+  position: relative;
+  white-space: nowrap;
+  gap: 6px;
+}
+
+#listenBook[aria-pressed="true"],
+#listenBook.speak-active {
+  color: var(--place, var(--rust)) !important;
+}
+
+#listenBook.has-saved-pos:not([aria-pressed="true"])::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--place, var(--rust));
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+/* Interactive sentence hit cue while listening is active */
+.shell.is-listening .prose,
+.shell.is-listening .prose-para,
+.shell.is-listening .prose-para-static,
+.shell.is-listening .prose-heading,
+.shell.is-listening .page,
+.shell.is-listening .para-hit {
+  cursor: pointer;
+}
+
+/* Non-DOM-mutating prose overlay sibling (outside .prose so :last-child & annotations stay untouched) */
+.reading > div:has(.listen-prose-overlay) {
+  position: relative;
+}
+
+.listen-prose-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+
+.listen-prose-pip {
+  position: absolute;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--place, var(--rust));
+  opacity: 0.92;
+  transition: top 0.2s ease, height 0.2s ease, opacity 0.25s ease;
+}
+
+.listen-prose-rect {
+  position: absolute;
+  border-radius: 3px;
+  background: rgba(237, 205, 134, 0.42);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.shell[data-theme="night"] .listen-prose-rect {
+  mix-blend-mode: normal;
+  background: rgba(239, 167, 134, 0.24);
+}
+
+/* Original PDF synchronized sentence overlay */
+.listen-pdf-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.listen-pdf-block {
+  position: absolute;
+  border-radius: 3px;
+  background: rgba(237, 205, 134, 0.1);
+  box-shadow: inset 2px 0 0 rgba(167, 66, 38, 0.36);
+  transition: top 0.2s ease, left 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+
+.listen-pdf-band {
+  position: absolute;
+  border-radius: 2px;
+  background: rgba(242, 179, 61, 0.46);
+  mix-blend-mode: multiply;
+  box-shadow: -3px 0 0 var(--place, var(--rust));
+  transition: top 0.18s ease, left 0.18s ease, width 0.18s ease, height 0.18s ease, opacity 0.25s ease;
+}
+
+.shell[data-theme="night"] .listen-pdf-block {
+  background: rgba(239, 167, 134, 0.08);
+  box-shadow: inset 2px 0 0 rgba(239, 167, 134, 0.42);
+}
+
+.shell[data-theme="night"] .listen-pdf-band {
+  mix-blend-mode: normal;
+  background: rgba(239, 167, 134, 0.24);
+  box-shadow: -3px 0 0 var(--rust), inset 0 0 0 1px rgba(239, 167, 134, 0.36);
+}
+
+/* Visual handoff animation when returning from listening to silent reading */
+@keyframes folioListenHandoff {
+  0% { opacity: 1; }
+  65% { opacity: 0.82; }
+  100% { opacity: 0; }
+}
+
+.listen-prose-pip.is-resting,
+.listen-prose-rect.is-resting,
+.listen-pdf-layer.is-resting {
+  animation: folioListenHandoff 3.6s ease forwards;
+}
+
+/* Ensure bottom controls remain fully reachable above floating dock */
+.shell.is-listening .reading {
+  padding-bottom: 152px;
+}
+
+#app:has(.listen-dock) ~ .toast {
+  bottom: 108px;
+}
+
+/* Floating Editorial Listening Dock */
+.listen-dock {
+  position: fixed;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom, 12px));
+  transform: translateX(-50%);
+  width: min(720px, calc(100vw - 20px));
+  background: var(--sheet, var(--paper));
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  box-shadow: 0 2px 6px rgba(22, 23, 12, 0.08), 0 20px 42px -12px rgba(0, 0, 0, 0.28);
+  z-index: 30;
+  overflow: hidden;
+}
+
+.listen-dock button:hover {
+  text-decoration: none !important;
+}
+
+.shell[data-theme="night"] .listen-dock {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34), 0 20px 44px -8px rgba(0, 0, 0, 0.56);
+}
+
+.listen-progress {
+  height: 3px;
+  background: var(--line);
+  width: 100%;
+}
+
+.listen-progress > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--place, var(--rust));
+  transition: width 0.22s ease;
+}
+
+.listen-inner {
+  padding: 9px 14px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.listen-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.listen-meta {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--rust);
+  white-space: nowrap;
+}
+
+.listen-excerpt {
+  flex: 1;
+  min-width: 0;
+  font: italic 15px/1.36 var(--text, var(--serif)) !important;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 0;
+  font-weight: 400;
+}
+
+.listen-excerpt:hover {
+  color: var(--ink) !important;
+}
+
+.listen-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.listen-transport,
+.listen-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.listen-btn {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-size: 13px !important;
+  font-weight: 500;
+  gap: 5px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.listen-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.listen-btn:hover {
+  background: rgba(127, 134, 120, 0.14);
+  color: var(--ink) !important;
+}
+
+.listen-play {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 4px;
+  background: var(--green) !important;
+  color: var(--on, #fffef7) !important;
+  font-size: 13.5px !important;
+  font-weight: 500;
+  gap: 7px;
+  min-width: 88px;
+}
+
+.listen-play:hover {
+  background: color-mix(in oklab, var(--green) 86%, #ffffff) !important;
+  color: var(--on, #ffffff) !important;
+}
+
+.listen-play.is-busy {
+  opacity: 0.86;
+}
+
+.listen-pill {
+  border-color: var(--line);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  min-width: 48px;
+  padding: 0 9px;
+}
+
+.listen-follow[aria-pressed="true"] {
+  color: var(--green);
+  background: rgba(23, 63, 52, 0.08);
+  border-color: rgba(23, 63, 52, 0.22);
+}
+
+.shell[data-theme="night"] .listen-follow[aria-pressed="true"] {
+  color: var(--ink);
+  background: rgba(239, 167, 134, 0.14);
+  border-color: rgba(239, 167, 134, 0.34);
+}
+
+.listen-follow.is-detached {
+  color: var(--rust);
+  border-color: var(--rust);
+}
+
+.listen-close {
+  color: var(--muted);
+}
+
+.listen-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Narrow & Mobile Viewports (down to 320px) */
+@media (max-width: 680px) {
+  #listenBook {
+    font-size: 13px;
+    gap: 4px;
+  }
+
+  .shell.is-listening .reading {
+    padding-bottom: 142px;
+  }
+
+  .listen-dock {
+    bottom: 8px;
+    width: calc(100vw - 14px);
+    border-radius: 9px;
+  }
+
+  .listen-inner {
+    padding: 8px 10px 9px;
+    gap: 6px;
+  }
+
+  .listen-caption {
+    gap: 7px;
+  }
+
+  .listen-excerpt {
+    font-size: 13.5px;
+  }
+
+  .listen-play {
+    min-width: 38px;
+    padding: 0 11px;
+  }
+
+  .listen-btn-lbl {
+    display: none;
+  }
+
+  .listen-transport,
+  .listen-tools {
+    gap: 4px;
+  }
+}
+
+@media (max-width: 420px) {
+  .listen-play {
+    padding: 0 9px;
+  }
+
+  .listen-play-lbl {
+    display: none;
+  }
+
+  .listen-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 6px;
+  }
+
+  .listen-pill {
+    min-width: 44px;
+    padding: 0 7px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  #listenBook:not(.icon) svg {
+    display: none;
+  }
+
+  #listenBook {
+    font-size: 12.5px;
+  }
+
+  .shell .tool .lang-select {
+    max-width: 72px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .listen-prose-pip,
+  .listen-pdf-band,
+  .listen-pdf-block,
+  .listen-progress > i {
+    transition: none !important;
+  }
+
+  .listen-prose-pip.is-resting,
+  .listen-prose-rect.is-resting,
+  .listen-pdf-layer.is-resting {
+    animation: none !important;
+  }
+}

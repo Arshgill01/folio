@@ -139,6 +139,11 @@ def test_wpm_pace_kwarg_scan_fallback_and_honest_no_fit(tmp_path: Path, store: l
 
     assert (slow["start_page"], slow["end_page"], slow["est_min"]) == (3, 4, 6)
     assert "110 wpm" in slow["reason"]
+    for client in (None, object()):
+        adaptive = _rec(store, "storage", max_minutes=6, sarvam=client,
+                        shelf_paces={slow["shelf"]: 110})["picks"][0]
+        assert adaptive["end_page"] == slow["end_page"]
+        assert "110 wpm" in adaptive["reason"]
     assert (default_pace["start_page"], default_pace["end_page"], default_pace["est_min"]) == (3, 6, 6)
     assert "wpm" not in default_pace["reason"]
     assert (fast["start_page"], fast["end_page"], fast["est_min"]) == (3, 8, 6)
@@ -254,8 +259,8 @@ def test_topics_mood_exclusions_and_negation_guards(demo_store: lib_mod.LibraryS
     assert "Shipping Small" in no_med[0]["book_title"]
 
     # Negation safety guards (verbatim titles, "how to avoid", conversational "no idea" / "not sure")
-    guard1 = _rec(demo_store, "12 min on waking up and avoiding distraction")["picks"][0]
-    assert "Meditations" in guard1["book_title"] and guard1["idx"] == 1
+    guard1 = _rec(demo_store, "12 min on rising in the morning unwillingly")["picks"][0]
+    assert "Meditations" in guard1["book_title"] and guard1["idx"] == 5
 
     guard2 = _rec(demo_store, "15 min on how to avoid reward hacking in RLHF")["picks"][0]
     assert "Reward Hacking" in guard2["title"]
@@ -377,3 +382,142 @@ def test_phrase_inside_chapter_and_indic_budget(demo_store):
         res = _rec(demo_store, request)
         assert res["max_minutes"] == 5
         assert res["picks"][0]["shelf"] == "fiction_narrative"
+
+
+def test_honest_no_match_abstention_filtered_hints_and_mood_time_preservation(
+    tmp_path: Path,
+    demo_store: lib_mod.LibraryStore,
+):
+    # Build a filtered syllabus PDF with blank metadata title (mirrors CBSE_Physics_SrSec_2024-25.pdf)
+    cbse_pdf = tmp_path / "CBSE_Physics_SrSec_2024-25.pdf"
+    with fitz.open() as doc:
+        for p in range(1, 7):
+            pg = doc.new_page()
+            pg.insert_textbox(
+                (45, 50, 550, 790),
+                f"CLASS XII (Code No. 042) SENIOR SECONDARY COURSE STRUCTURE & CURRICULUM - Page {p}\n"
+                "Course Syllabus & Credit Structure | Max Marks: 70 | Time Allowed: 3 Hours\n"
+                "Unit I: Electrostatics — Electric Charges and Fields, Gauss's Law, Electrostatic Potential.\n"
+                "Unit II: Current Electricity — Kirchhoff's rules, Wheatstone bridge, drift velocity.",
+                fontsize=10,
+            )
+        doc.save(cbse_pdf)
+
+    up_res = asyncio.run(
+        demo_store.ingest_uploaded_pdf("CBSE_Physics_SrSec_2024-25.pdf", cbse_pdf.read_bytes(), sarvam=None)
+    )
+    assert up_res["prism_is_book"] is False
+
+    state = demo_store.get_library_state()
+    cbse_item = next(f for f in state["filtered"] if f["filename"] == "CBSE_Physics_SrSec_2024-25.pdf")
+    # Clean reader filename with zero leaked 20-char hex hash suffix, plus short plain reason on every filtered row
+    assert cbse_item["title"] == "CBSE Physics SrSec 2024-25"
+    assert cbse_item["sha256_head"] not in cbse_item["title"]
+    for filt in state["filtered"]:
+        assert isinstance(filt.get("filter_reason"), str) and len(filt["filter_reason"]) >= 5
+    assert "syllabus" in cbse_item["filter_reason"].lower()
+
+    class MustAbstainPrism:
+        async def rank_chapters(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            raise AssertionError("Live Prism must follow the same abstention gate without fabricating a match")
+
+    for client in (None, MustAbstainPrism()):
+        # 1. Out-of-shelf topic matching a filtered document -> honest abstention + filtered hint
+        phys = _rec(demo_store, "8 min CBSE physics electrostatics", sarvam=client)
+        assert phys["picks"] == []
+        assert phys["mode"] == "empty"
+        assert phys["abstained"] is True
+        assert any(m["id"] == cbse_item["id"] and m["title"] == "CBSE Physics SrSec 2024-25" for m in phys["filtered_matches"])
+        assert "nothing on this shelf matches" in phys["reason"].lower()
+        assert "CBSE Physics SrSec 2024-25" in phys["reason"]
+
+    # 2. Out-of-shelf topic matching nothing at all: offline declines
+    qg = _rec(demo_store, "2 min quantum gravity poetry")
+    assert qg["picks"] == [] and qg["mode"] == "empty" and qg["abstained"] is True
+    assert qg["filtered_matches"] == []
+    assert "nothing on this shelf matches" in qg["reason"].lower()
+
+    # Prism can find the nearest meaning, but it must be labelled as only the closest
+    class NearestPrism:
+        async def rank_chapters(self, _http: Any, _intent: str, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+            return {"ranked": [(next(c["id"] for c in candidates if c["book_title"] == "Meditations"), 0.6)]}
+
+    near = _rec(demo_store, "how to deal with annoying people", sarvam=NearestPrism())
+    assert near["picks"][0]["book_title"] == "Meditations" and near["loose"] is True
+    assert _rec(demo_store, "something calm")["loose"] is False
+
+    # 3. Mood/time-only and broad story requests must keep working
+    story_res = _rec(demo_store, "5 min, a story")
+    assert story_res["picks"] and story_res["picks"][0]["shelf"] == "fiction_narrative"
+
+    calm_res = _rec(demo_store, "something calm")
+    assert calm_res["picks"] and calm_res["reason"] is None
+
+    gentle_res = _rec(demo_store, "five minutes, something gentle")
+    assert gentle_res["picks"] and gentle_res["max_minutes"] == 5
+
+
+def test_uploaded_books_lead_shelf_and_hero_over_samples(tmp_path: Path, demo_store: lib_mod.LibraryStore):
+    # Even if a sample book was opened first, newly uploaded personal books must lead "Your shelf" and Today's Pick
+    init_state = demo_store.get_library_state()
+    ferry = next(b for b in init_state["books"] if b["filename"] == "ferry.pdf")
+    ferry_ch1 = demo_store.get_book(ferry["id"])["chapters"][0]
+    demo_store.save_chapter_progress(ferry_ch1["id"], ferry_ch1["start_page"])
+
+    book_z = _make_book(tmp_path, [260] * 10, title="Zebra Compilers", author="R. Student")
+    asyncio.run(demo_store.ingest_uploaded_pdf("zebra_compilers.pdf", book_z.read_bytes(), sarvam=None))
+
+    after_z = demo_store.get_library_state()
+    assert after_z["books"][0]["title"] == "Zebra Compilers"
+    assert after_z["books"][0]["sample"] is False
+    assert after_z["featured"]["pick"]["book_title"] == "Zebra Compilers"
+
+    book_a = _make_book(tmp_path, [260] * 8, title="Practical Algorithms", author="R. Student")
+    asyncio.run(demo_store.ingest_uploaded_pdf("practical_algorithms.pdf", book_a.read_bytes(), sarvam=None))
+
+    after_a = demo_store.get_library_state()
+    assert [b["title"] for b in after_a["books"][:2]] == ["Practical Algorithms", "Zebra Compilers"]
+    assert all(b["sample"] for b in after_a["books"][2:])
+    assert after_a["featured"]["pick"]["book_title"] == "Practical Algorithms"
+
+
+def test_demo_rescan_deactivates_missing_samples_and_redraws_newer_covers(
+    tmp_path: Path,
+    store: lib_mod.LibraryStore,
+):
+    import os
+    import time
+
+    local_demo = tmp_path / "demo_library"
+    local_demo.mkdir()
+    keep_pdf = _make_book(local_demo, [250] * 6, title="Sample Keep")
+    gone_pdf = _make_book(local_demo, [250] * 6, title="Sample Gone")
+    asyncio.run(store.scan_folders([local_demo], sarvam=None, min_pages=4, clear_existing=False))
+
+    own_pdf = _make_book(tmp_path, [250] * 6, title="My Uploaded Notes")
+    asyncio.run(store.ingest_uploaded_pdf("my_uploaded_notes.pdf", own_pdf.read_bytes(), sarvam=None))
+
+    s1 = store.get_library_state()
+    keep_book = next(b for b in s1["books"] if b["title"] == "Sample Keep")
+    cover_file = store.get_cover_path(keep_book["id"])
+    assert cover_file is not None and cover_file.is_file()
+    old_cover_bytes = cover_file.read_bytes()
+    old_mtime = time.time() - 120
+    os.utime(cover_file, (old_mtime, old_mtime))
+
+    # Remove deleted sample PDF and regenerate Sample Keep with a vividly different page-1 cover
+    gone_pdf.unlink()
+    with fitz.open(keep_pdf) as doc:
+        doc[0].draw_rect(doc[0].rect, color=(0.85, 0.18, 0.12), fill=(0.85, 0.18, 0.12))
+        doc[0].insert_text((60, 140), "Sample Keep", fontsize=28, color=(1, 1, 1))
+        tmp_upd = keep_pdf.with_suffix(".upd.pdf")
+        doc.save(tmp_upd)
+    tmp_upd.replace(keep_pdf)
+
+    asyncio.run(store.scan_folders([local_demo], sarvam=None, min_pages=4, clear_existing=False))
+    s2 = store.get_library_state()
+    titles = [b["title"] for b in s2["books"]]
+    assert "Sample Gone" not in titles
+    assert titles[0] == "My Uploaded Notes"
+    assert "Sample Keep" in titles
+    assert cover_file.read_bytes() != old_cover_bytes

@@ -550,6 +550,11 @@ def parse_intent(query: str, max_minutes: int | None = None) -> dict[str, Any]:
         " ",
         pos_text,
     )
+    pos_text = re.sub(
+        r"\b(?:" + "|".join(sorted(_WORD_NUMBERS, key=len, reverse=True)) + r")\s*[- ]?(?:min(?:ute)?s?|hours?|hrs?)\b",
+        " ",
+        pos_text,
+    )
 
     pos_raw = _raw_tokens(pos_text)
     pos_set = set(pos_raw)
@@ -644,6 +649,9 @@ def parse_intent(query: str, max_minutes: int | None = None) -> dict[str, Any]:
     if wants_review:
         constraints_summary["review_completed"] = True
 
+    topical_tokens = [t for t in topic_tokens if t not in _NON_TOPICAL_MODIFIERS]
+    specific_topic_tokens = [t for t in topical_tokens if t not in _BROAD_GENRE_TOKENS]
+
     return {
         "raw": raw,
         "budget_minutes": eff_budget,
@@ -652,6 +660,8 @@ def parse_intent(query: str, max_minutes: int | None = None) -> dict[str, Any]:
         "wants_short_chapter": wants_short,
         "mood": mood,
         "topic_tokens": topic_tokens,
+        "topical_tokens": topical_tokens,
+        "specific_topic_tokens": specific_topic_tokens,
         "topic_stems": topic_stems,
         "topic_bigrams": topic_bigrams,
         "shelf_affinities": shelf_affinities,
@@ -1168,6 +1178,7 @@ def select_prism_pool(
     *,
     max_minutes: int | None,
     wpm: int = WORDS_PER_MINUTE,
+    shelf_paces: dict[str, int] | None = None,
     limit: int = 180,
     parsed: dict[str, Any] | None = None,
     page_words_cache: dict[str, dict[int, int]] | None = None,
@@ -1227,7 +1238,8 @@ def select_prism_pool(
     cache = page_words_cache if page_words_cache is not None else {}
 
     for cid in ordered_ids:
-        fit = fit_sitting(cand_by_id[cid], max_minutes, wpm, page_words_cache=cache)
+        pace = (shelf_paces or {}).get(cand_by_id[cid].get("shelf"), wpm)
+        fit = fit_sitting(cand_by_id[cid], max_minutes, pace, page_words_cache=cache)
         if fit is not None:
             fitted_pool[cid] = fit
             if len(fitted_pool) >= limit:
@@ -1465,6 +1477,149 @@ def build_empty_reason(
     if max_minutes is not None:
         return f"No whole page fits {max_minutes} min. Try a longer session."
     return "No readable chapters fit this request."
+
+
+_NON_TOPICAL_MODIFIERS = (
+    _LIGHT_TOKENS
+    | _DEEP_TOKENS
+    | _REFLECTIVE_TOKENS
+    | _SHORT_TOKENS
+    | {
+        "quiet", "peaceful", "soothing", "warm", "slow", "comforting", "pleasant",
+        "fun", "interesting", "engaging", "thoughtful", "serious", "focus",
+        "study", "studying", "block", "practice", "practicing", "learn", "learning",
+        "understand", "understanding", "intro", "introduction", "introductory",
+        "basics", "basic", "overview", "beginner", "intermediate", "classic",
+        "classical", "modern", "practical", "applied", "fundamental", "fundamentals",
+        "essential", "essentials", "general", "essay", "essays", "textbook",
+        "guide", "handbook", "manual", "notes", "piece", "article", "articles",
+        "personal", "university", "college", "daily", "evening", "morning",
+        "afternoon", "night", "weekend",
+    }
+)
+
+_BROAD_GENRE_TOKENS = {
+    "technical", "tech", "cs", "coding", "programming", "software",
+    "computing", "computer", "systems", "engineering",
+    "math", "maths", "mathematics", "mathematical", "quantitative",
+    "language", "languages", "foreign", "bilingual", "graded", "vocab", "vocabulary", "grammar",
+    "fiction", "novel", "novels", "story", "stories", "narrative",
+    "literature", "literary", "prose", "tale", "tales", "fable", "memoir", "biography", "autobiography",
+    "philosophy", "philosophical", "mind", "mindfulness", "wisdom",
+    "reflection", "craft", "creativity", "creative", "thinking",
+}
+
+
+def should_abstain_topical(
+    candidates: list[dict[str, Any]],
+    parsed: dict[str, Any],
+) -> bool:
+    """Return True when the request names topical words that match nothing on the active shelf."""
+    topical = parsed.get("topical_tokens") or []
+    if not topical:
+        return False
+    if not candidates:
+        return True
+
+    scored = _score_candidate_components(candidates, parsed)
+    active = [s for s in scored if not s["excluded"]]
+    if not active:
+        return False
+
+    specific = set(parsed.get("specific_topic_tokens") or ())
+    if specific:
+        for s in active:
+            if (set(s["matched_terms"]) & specific) or s["cand"].get("matched_phrase"):
+                return False
+        return True
+
+    topical_set = set(topical)
+    affinities = parsed.get("shelf_affinities") or {}
+    for s in active:
+        cand = s["cand"]
+        shelf = str(cand.get("shelf") or "").casefold()
+        if (
+            (set(s["matched_terms"]) & topical_set)
+            or cand.get("matched_phrase")
+            or (shelf in affinities and not _genre_mismatch(cand, parsed))
+        ):
+            return False
+    return True
+
+
+def match_filtered_documents(
+    filtered_docs: list[dict[str, Any]],
+    parsed: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Find filtered-out documents that match the topical words of an abstained request."""
+    target_tokens: list[str] = parsed.get("specific_topic_tokens") or parsed.get("topical_tokens") or []
+    if not target_tokens or not filtered_docs:
+        return []
+
+    matches: list[dict[str, Any]] = []
+    for doc in filtered_docs:
+        if is_excluded(doc, parsed, include_load_bounds=False):
+            continue
+        head_text = f"{doc.get('title') or ''} {doc.get('filename') or ''} {doc.get('author') or ''}".casefold()
+        body_text = f"{doc.get('front_digest') or ''} {doc.get('toc_json') or ''} {doc.get('chapter_text') or ''}".casefold()
+
+        head_toks = set(_raw_tokens(head_text))
+        head_stems = {_stem(t) for t in head_toks if len(t) >= 4}
+        body_toks = set(_raw_tokens(body_text))
+        body_stems = {_stem(t) for t in body_toks if len(t) >= 4}
+
+        score = 0.0
+        hit_terms: list[str] = []
+        for t in target_tokens:
+            st = _stem(t) if len(t) >= 4 else ""
+            if t in head_toks or (st and st in head_stems):
+                score += 3.0
+                hit_terms.append(t)
+            elif t in body_toks or (st and st in body_stems):
+                score += 1.5
+                hit_terms.append(t)
+
+        if score > 0 and hit_terms:
+            matches.append(
+                {
+                    "id": doc["id"],
+                    "title": doc["title"],
+                    "filename": doc["filename"],
+                    "filter_reason": doc.get("filter_reason") or "",
+                    "matched_terms": hit_terms,
+                    "_score": score,
+                }
+            )
+
+    matches.sort(key=lambda m: (-m["_score"], str(m["title"]).casefold()))
+    for m in matches:
+        m.pop("_score", None)
+    return matches
+
+
+def build_abstention_reason(
+    parsed: dict[str, Any],
+    filtered_matches: list[dict[str, Any]] | None = None,
+) -> str:
+    """Build a plain, honest explanation when nothing on the active shelf matches the requested topic."""
+    terms = (parsed.get("specific_topic_tokens") or parsed.get("topical_tokens") or [])[:4]
+    if terms:
+        base = f"Nothing on this shelf matches {', '.join(terms)}."
+    else:
+        base = "Nothing on this shelf matches that topic."
+
+    fms = filtered_matches or []
+    if len(fms) == 1:
+        fm = fms[0]
+        kind = f" ({fm['filter_reason'].lower()})" if fm.get("filter_reason") else ""
+        return f"{base} A filtered document, “{fm['title']}”{kind}, matches — open filtered files to add it to your shelf."
+    if len(fms) > 1:
+        fm = fms[0]
+        return (
+            f"{base} {len(fms)} filtered documents match (including “{fm['title']}”) — "
+            "open filtered files to add them to your shelf."
+        )
+    return base
 
 
 def plan_to_finish(chapters, counts, minutes, wpm):

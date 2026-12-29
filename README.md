@@ -2,86 +2,95 @@
 
 **Finish the books you already downloaded.**
 
-[Try Folio](https://arshgill6120--folio-web.us-east.modal.run) · [Watch the walkthrough](https://arshgill01.github.io/folio/) · [How we tested it](docs/evaluation.md)
+[Try Folio](https://arshgill6120--folio-web.us-east.modal.run) · [Watch the film](https://arshgill01.github.io/folio/) · [How we tested it](docs/evaluation.md)
 
-You downloaded a book six months ago. Today you have ten minutes. Which pages can you finish before your stop, and what was happening when you put the book down?
+Every January we promise to read more books. So we download another one, and for about a minute that feels like reading.
 
-Folio sorts a folder of PDFs, finds a stretch of pages that fits the time you have, and brings you back to the next page with a line you chose. When you want to check your memory, close the book and tell Folio what stayed with you. It opens the original page to show you the detail you missed.
+Folio starts with the books already on your computer. It finds them among the slides and bank statements, picks a few pages you have time for tonight, and gives you a reason to come back tomorrow. When you reach the last page, you keep more than a finished book: the lines you marked, what you said about them, and what you forgot.
 
 Built for **Read More Books** at the Sarvam Year-End Hackathon 2026.
 
-![Folio’s shelf, with the opening line of The Last Ferry above seven books](docs/shelf.png)
+![Folio's shelf, bound in the cloth of the book being read](docs/shelf.png)
 
-## Try a one-minute read
+## Finish a book in ten minutes
 
-No sign-in, upload or microphone needed. The demo opens on *The Last Ferry*, an original four-chapter story about the evening a bridge opens and a boy buys one last ticket.
+No sign-in, upload or microphone needed. The sample shelf opens on *The Last Ferry*, an original story in four short chapters. It takes about five minutes to read, and it has an ending.
 
-1. Open **See what was filtered**. Eleven PDFs became seven books. Check the skipped copy and the three documents you can restore.
-2. Type **I have 1 minute for a ferry story**. Read page 3. The full chapter takes about two minutes at the default pace.
-3. Pick **हिन्दी** and tap a paragraph. Listen to it, then **Keep this passage**. The printed page stays in place.
-4. Choose **Finish for now** and go back to the library. Continue on page 4. **Previously** draws on the earlier pages. Try **Clean text** and **Aa** to change the type size, line spacing or paper colour.
-5. Finish the chapter. Keep reading, or choose **What stayed with you?** Type what you remember about Babu. Follow the highlighted passage back to the PDF.
-6. Open **Plan a read**. Choose a pace and see how many sittings are left. Save tomorrow’s read or add it to your calendar.
+1. **Read chapter.** On a phone it opens as clean text. On a laptop you get the original page. Press the speaker and Folio reads aloud, lighting each sentence.
+2. **Pick हिन्दी** and tap a paragraph. The Hindi sits beside the line you tapped.
+3. **Mark something.** Select a few words, choose a colour, write in the margin.
+4. **Finish the chapter.** Folio leaves a question from the pages you just read. Go back to the library and it is waiting there.
+5. **Come back and answer it.** If you've forgotten, it shows you the line. Remember the bell. You'll need it in chapter three.
+6. **Reach the last page.** The book closes, and you can keep your own edition of it.
 
-## What makes a return visit work
+Then try **20 min on reward hacking** for something harder, or add your own PDFs and EPUBs.
 
-**A shelf you can correct.** Folio samples the front, middle and end of each PDF. Local checks look at layout, headings, metadata and repeated text. Sarvam Prism helps distinguish books from papers, slides and administrative documents. Exact copies use a full-file digest. Similar text helps detect re-saved copies during folder scans. You can restore filtered documents, hide books and identify an image-only scan with Document AI.
+## What it does
 
-**A stopping point that fits.** The local ranker weighs topic, mood, exclusions and reading position. On new digital imports, SQLite full-text search can find phrases buried inside a chapter. Prism chooses from up to 180 candidates. Folio counts words on consecutive whole pages, starting where you stopped. If even the first page is too long, try a longer sitting. Scans and sparse pages use an estimate of 90 seconds per page.
+**Finds the books.** Folio samples the front, middle and end of each file. Local checks look at layout, headings, metadata and repeated text, and Sarvam Prism separates books from papers, slides and paperwork. Exact and re-saved copies are grouped. Every decision is listed and can be reversed.
 
-**A reader that keeps the original page.** Diagrams, equations and tables remain in the PDF. Tap one paragraph for an explanation or translation, or switch to clean text. A bookmark takes you back to the passage without moving the reading position. Finishing a chapter never requires a quiz.
+**Fits the time you have.** Say "5 min, a story" or "20 min on reward hacking". Full-text search finds phrases deep inside a chapter, Prism chooses among up to 180 candidates, and Folio counts the words on consecutive pages from where you stopped. After a few pages it learns how fast you read each kind of book.
 
-![Tap a paragraph for Hindi beside the original PDF](docs/reader.png)
+**Stays out of the way.** Original pages keep their diagrams and equations. Clean text has type size, spacing and three paper colours. There are highlights, margin notes, contents, search inside the book, a focus mode, and read-aloud that keeps your place. EPUBs open with their covers and chapters.
 
-**A memory you can check.** Speak or type a closed-book note. Folio limits the comparison to your selected pages, checks quotations against the source and highlights only verified text. For an image-only page it can verify against OCR and omit the highlight. For longer readings it samples pages across the range. A related passage from another book appears only when the connection and source quotation pass separate checks.
+**Brings you back.** You stop at a page, not at a guilt trip. A question carried from last night comes before the next page. *Previously* retells only what you have already read.
 
-![A reading note beside the passage it refers to](docs/recall.png)
+**Checks what stayed.** Close the book and say what you remember, by voice or by typing, in English or mixed with Hindi. Quotations are verified against the page before they are shown. For nonfiction, Folio can find the same idea in another of your books, or set a problem neither book mentions.
 
-For nonfiction, try **20 min on reward hacking**. After reading, explain the idea in your own words. When a reading note has a missed distinction, **Test with a new situation** asks you to apply it elsewhere. Prism checks your decision, reasoning and misconceptions before extending the review interval. A reader can always go straight back to the book.
+**Gives you something to keep.** A finished book becomes a typeset PDF or Markdown edition: your lines, your notes, your answers, with page numbers. Folio's words are always labelled as Folio's.
+
+![The last page: the book closes, with what the reader kept](docs/finished.png)
+
+## The design
+
+Three things carry meaning. **Cloth** is which book: the app takes its colour from the cover you are reading. **Page edges** are how much: today's pages are lit in the side of the book. **Marigold** is your place, and is used for nothing else.
 
 ## Sarvam in Folio
 
-| Service | Role |
+| Service | What it does here |
 |---|---|
-| Prism | Library sorting, chapter selection, difficult passages, recall, transfer and cross-book relevance |
-| Sarvam 105B | Missing chapter lists, reading prompts, previous-page recaps, explanations and reflections |
-| Document AI | Scanned covers, contents and on-demand OCR of reading pages |
-| Sarvam Translate / Mayura | Individual paragraphs and clean-text pages |
-| Bulbul | Spoken recaps, translations and practice situations |
-| Dictate and Saaras v4 | Spoken notes, including code-mixed speech |
+| Prism | Sorts the folder, chooses chapters, checks recall and transfer, finds related passages |
+| Sarvam 105B | Translates each page knowing who is in the scene, writes recaps, reading questions, explanations and missing chapter lists |
+| Sarvam Translate / Mayura | Questions and notes in the reader's language, and a fallback for any paragraph whose translation fails a check |
+| Bulbul | Reads the book, recaps and translations aloud |
+| Saaras v4 | Spoken notes, including code-mixed speech |
+| Document AI | Scanned covers, contents and pages |
 
-The reader offers English plus Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi and Odia. Quality varies with the source language, scan and service.
+Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi and Odia are supported. The Hindi for *The Last Ferry* began as a Sarvam draft and was then rewritten with AI help. No native speaker has reviewed it yet. Everything else is translated live and can be wrong.
 
-## Run locally
+## Run it on your own library
 
-Use Python 3.11+ and, for recorded audio, FFmpeg. The web interface has no build step.
+Python 3.11+, and FFmpeg for recorded audio. The web interface has no build step.
 
 ```bash
 git clone https://github.com/Arshgill01/folio.git
 cd folio
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-Open [localhost](http://127.0.0.1:8000). Choose the folder icon to index Downloads and Documents or enter a folder path. Source files stay where they are. Folio stores its index, extracted text, covers and uploaded copies under `~/.folio` and writes Markdown notes to `~/ReadingMemory`. Override these paths with `FOLIO_DATA_DIR` and `FOLIO_MEMORY_DIR`.
+Open [localhost](http://127.0.0.1:8000), choose the folder icon, and index Downloads and Documents or any folder. Your files are never moved or renamed. The index, covers and extracted text live in `~/.folio`, and notes are written as Markdown to `~/ReadingMemory`. Change these with `FOLIO_DATA_DIR` and `FOLIO_MEMORY_DIR`.
 
-Without a key, local sorting, planning, digital reading, bookmarks and typed notes work offline. Offline recall offers source text for comparison and cannot verify mastery. For live features, set `SARVAM_API_KEY` in the server environment before launch. Depending on the feature, Sarvam receives filenames, excerpts, page slices, spoken audio or notes. Use material you have permission to process. Keep local folder mode bound to your own computer.
+Sorting, planning, reading, highlights, search and typed notes work without a key. For the Sarvam features, set `SARVAM_API_KEY` in the environment. Sarvam then receives filenames, excerpts, page slices, spoken audio or notes, depending on the feature. Keep local folder mode bound to your own computer.
 
-The **hosted demo** accepts multiple PDFs up to 15 MB each. Use non-sensitive files. A browser cookie separates visitors. The server’s temporary storage can disappear on restart. The browser can restore bundled sample positions and bookmark locations. Download notes you want to keep. For a lasting personal library, run locally.
+The **hosted demo** takes PDFs and DRM-free EPUBs up to 15 MB. A cookie separates visitors, and your shelf is kept for seven days after your last visit. Please use books you don't mind uploading.
 
-## Verify
+## Test it
 
 ```bash
 python -m pytest -q
-# Optional browser checks require Playwright and Chrome
-python tests/check_ui.py
+# Browser checks need Playwright and Chrome
 python tests/check_reading.py
-# Optional live checks consume Sarvam credits
+python tests/check_annotations.py
+python tests/check_listen.py
+python tests/check_pace.py
+# Live checks use Sarvam credits
 python tests/live_killtest_bilingual_margin.py
 python tests/live_killtest_shelf_resonance.py
 python tests/live_killtest_second_thought.py
 ```
 
-The [evaluation notes](docs/evaluation.md) include the public-PDF manifests, query labels and rerun instructions. The [Modal deployment](modal_app.py) expects an existing secret named `sarvam-api-key` containing `SARVAM_API_KEY`. Deploy with `modal deploy modal_app.py`.
+The [evaluation notes](docs/evaluation.md) list the 66 public PDFs we sorted, the first blind results, and what is still wrong. We have not studied whether people read more with Folio, so we don't claim it.
+
+*Meditations* is George Long's public-domain translation, complete. Every other sample book is a Folio original. Deploy with `modal deploy modal_app.py`, which expects a Modal secret named `sarvam-api-key`.
