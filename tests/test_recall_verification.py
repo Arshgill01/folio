@@ -379,6 +379,19 @@ def test_reject_invented_and_scrambled_quote_highlighting(tmp_path: Path):
     assert res["missed"][0]["page"] == 3
     assert len(res["missed"][0]["rects"]) >= 1
 
+    # 6. One wrong detail in a good note is not "missed the chapter"
+    class OneSlipSarvam(MixedQuoteSarvam):
+        async def grade_recall(self, http, chapter_excerpt, reader_recall):
+            return {"depth_score": 2.0, "has_misconception": True, "misconception_prob": 0.7, "elapsed_ms": 4}
+
+        async def recall_delta(self, *args):
+            return {**await super().recall_delta(*args), "nailed": [],
+                    "headline": "This note missed the chapter's core topic."}
+
+    res = asyncio.run(store.evaluate_recall(full_ch["id"], "Calibrated sensors cause drift.", sarvam=OneSlipSarvam("dummy")))
+    assert res["headline"] == "Much of this is right. One detail is different on the page."
+    assert len(res["missed"]) == 1
+
 
 def test_scanned_ocr_late_pages_lazy_parse_and_offline_honesty(tmp_path: Path):
     pdf_dir = tmp_path / "books"

@@ -77,7 +77,7 @@ function showAppearance(){
     ${choices('measure','Line length',{narrow:'Short',normal:'Regular',wide:'Long'},'normal')}
     <label>Text size <input id="textSize" type="range" min="16" max="30" value="${Number(localValue('size',20))}"></label>
     <label>Line spacing <input id="lineSpacing" type="range" min="1.35" max="2.1" step=".05" value="${Number(localValue('leading',1.65))}"></label>
-    <p>Changing the type opens clean text. Switch to page layout for figures and original formatting.</p>
+    <p>Changing the type opens clean text. Switch back to the original PDF for figures and its own formatting.</p>
     <div class="actions"><button id="applyType" class="primary">Done</button></div>
   </section>`);
   const sample = $('#typeSample');

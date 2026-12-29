@@ -63,7 +63,7 @@ async def visitor_session(request: Request, call_next):
         response.headers["Cache-Control"] = "private, no-store"
         # Renewed on every visit, so closing the browser does not lose the shelf.
         response.set_cookie("folio_sid", sid, max_age=hosted_shelf.KEEP_DAYS * 86400, httponly=True, samesite="lax", secure=request.url.scheme == "https")
-        if request.method != "GET" and response.status_code < 400:
+        if (request.method != "GET" or request.url.path == "/api/library") and response.status_code < 400:
             store = get_store()
             hosted_shelf.keep(sid, store.data_dir, store.memory_dir)
         return response

@@ -76,6 +76,9 @@ def _save(sid: str, data: Path, notes: Path) -> None:
                 target.close()
             fresh.replace(kept / "data" / "library.db")
             (kept / "seen").write_text(str(time.time()))
+            for old in forget_old(_keep_dir()):
+                shutil.rmtree(data.parent / old, ignore_errors=True)
+                shutil.rmtree(notes.parent / old, ignore_errors=True)
     except (OSError, sqlite3.Error):
         logging.exception("Could not keep a visitor's shelf")
 
@@ -104,10 +107,11 @@ def restore(sid: str, data: Path, notes: Path) -> None:
         shutil.rmtree(data, ignore_errors=True)
 
 
-def forget_old(folder: Path) -> None:
-    for seen in folder.glob("*/seen"):
-        if time.time() - seen.stat().st_mtime > KEEP_DAYS * 86400:
-            shutil.rmtree(seen.parent, ignore_errors=True)
+def forget_old(folder: Path) -> list[str]:
+    old = [seen.parent for seen in folder.glob("*/seen") if time.time() - seen.stat().st_mtime > KEEP_DAYS * 86400]
+    for shelf in old:
+        shutil.rmtree(shelf, ignore_errors=True)
+    return [shelf.name for shelf in old]
 
 
 @lru_cache(maxsize=1)

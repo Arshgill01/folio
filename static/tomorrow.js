@@ -742,7 +742,7 @@ async function openNotesDialog(){
     ${section('What stayed with you', recs.map((r, i) => `
       <button type="button" class="note-row" data-open-note="${i}"><span class="said">${esc(r.transcript)}</span><small>${esc(r.book_title)} · ${esc(cleanChapterTitle(r.chapter_title))}</small></button>`))}
     ${section('Questions you came back to', data.questions.map((n, i) => `
-      <button type="button" class="note-row" data-question="${i}"><strong>${esc(n.question)}</strong><span>You said: ${esc(n.answer)}</span>${n.quote ? said(n.quote) : ''}<small>${where(n)}</small></button>`))}
+      <button type="button" class="note-row" data-question="${i}"><strong>${esc(n.question)}</strong><span>${n.answer === _TM_FORGOT ? 'You’d forgotten.' : 'You said: ' + esc(n.answer)}</span>${n.quote ? said(n.quote) : ''}<small>${where(n)}</small></button>`))}
     ${some ? `<div class="note-books">${[...new Map([...lines, ...recs, ...data.questions].map(n => [n.book_id, n.book_title]))].map(([id, title]) =>
       `<button type="button" class="link" data-notebook="${esc(id)}">${esc(title)} notebook</button>`).join('')}</div>` : ''}`;
   const jump = n => {

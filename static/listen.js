@@ -1609,7 +1609,7 @@
             <div class="listen-tools">
               <button type="button" class="listen-btn listen-pill" id="listenPace" aria-label="Playback pace"></button>
               <button type="button" class="listen-btn listen-pill listen-follow" id="listenFollow" aria-label="Follow current sentence"></button>
-              <button type="button" class="listen-btn listen-close" id="listenClose" aria-label="Return to reading" title="Return to reading">${svgIcon('close')}<span class="listen-btn-lbl">Read here</span></button>
+              <button type="button" class="listen-btn listen-close" id="listenClose" aria-label="Return to reading" title="Return to reading">${svgIcon('close')}<span class="listen-btn-lbl">Stop</span></button>
             </div>
           </div>
           <span class="listen-sr" role="status" aria-live="polite" aria-atomic="true" id="listenLive"></span>
@@ -1648,12 +1648,12 @@
     const progFill = dock.querySelector('#listenProgFill');
     if (progFill) progFill.style.width = `${pct}%`;
 
-    const voiceTag = session.usingOfflineVoice || !canUseBulbul() ? 'Device' : 'Bulbul';
+    const voiceTag = session.usingOfflineVoice || !canUseBulbul() ? 'Device voice' : '';
     const metaEl = dock.querySelector('#listenMeta');
     const excerptEl = dock.querySelector('#listenExcerpt');
     const liveEl = dock.querySelector('#listenLive');
 
-    let metaTxt = total ? `${cur} / ${total} · ${voiceTag}` : voiceTag;
+    let metaTxt = [total ? `${cur} / ${total}` : '', voiceTag].filter(Boolean).join(' · ');
     let excerptTxt = '';
     let liveAnnouncement = '';
 

@@ -132,6 +132,9 @@ def test_astra_audit_regressions_toc_skip_offtopic_recall_and_rescan_persistence
         ],
     )
     assert [c["start_page"] for c in chs] == [3, 10]
+    # A chapter bookmarked with one numeral is still a chapter.
+    chs = store._build_chapters_for_doc(med["id"], Path(med["path"]), toc_raw=[[1, "I", 3], [1, "II", 10], [1, "V", 30]])
+    assert [(c["title"], c["start_page"]) for c in chs][:2] == [("I", 3), ("II", 10)]
 
     # 2. Off-topic recall must NOT fabricate positive praise
     rlhf = next(b for b in lib["books"] if "Reinforcement Learning" in b["title"])
@@ -367,7 +370,7 @@ def test_transfer_excludes_leaked_terms_even_if_retry_omits_them(second, success
     else:
         with pytest.raises(app_mod.sv.SarvamAPIError):
             asyncio.run(task)
-    assert len(prompts) == 2 and "proxy" in prompts[1]
+    assert len(prompts) == (2 if success else 4) and "proxy" in prompts[1]
 
 
 def test_db_migration_adds_echo_json_to_legacy_recalls_table(tmp_path: Path):

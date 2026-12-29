@@ -8,13 +8,13 @@
 .prose-para::highlight(folio-rose){background-color:#f4c8bf}
 .prose-para::highlight(folio-sky){background-color:#bfdaea}
 .prose-para::highlight(folio-draft){background-color:#dcded5}
-.prose-para::highlight(folio-source){text-decoration:underline dotted #a74226 2px}
+.prose-para::highlight(folio-source){background-color:rgba(242,179,61,.2)}
 .shell[data-theme=night] .prose-para::highlight(folio-honey){background-color:#665220}
 .shell[data-theme=night] .prose-para::highlight(folio-sage){background-color:#365239}
 .shell[data-theme=night] .prose-para::highlight(folio-rose){background-color:#6d3d3a}
 .shell[data-theme=night] .prose-para::highlight(folio-sky){background-color:#2c4f65}
 .shell[data-theme=night] .prose-para::highlight(folio-draft){background-color:#485553}
-.shell[data-theme=night] .prose-para::highlight(folio-source){text-decoration:underline dotted #efa786 2px}
+.shell[data-theme=night] .prose-para::highlight(folio-source){background-color:rgba(242,179,61,.16)}
 .prose-para[data-folio-color=honey]{background:#f8dc8a}
 .prose-para[data-folio-color=sage]{background:#c9dfbd}
 .prose-para[data-folio-color=rose]{background:#f4c8bf}
@@ -47,20 +47,20 @@
 .folio-swatches button:focus-visible{outline-offset:-1px;border-radius:6px}
 .folio-note-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .folio-error:empty{display:none}
-#folioPop textarea,.folio-notebook textarea{display:block;width:100%;resize:vertical;min-height:92px;padding:10px 12px;font:16px/1.5 "Helvetica Neue",Helvetica,sans-serif;background:var(--sheet,#fffefa);border:1px solid var(--line);border-radius:6px}
+#folioPop textarea,.folio-notebook textarea{display:block;width:100%;resize:vertical;min-height:92px;padding:10px 12px;font:16px/1.5 var(--sans);background:var(--sheet,#fffefa);border:1px solid var(--line);border-radius:6px}
 #folioPop textarea:focus,.folio-notebook textarea:focus{outline:none;border-color:var(--ink)}
 #folioPop textarea::placeholder,.folio-notebook textarea::placeholder{color:var(--muted)}
 
 /* Beside “Keep this passage” */
 .folio-passage{margin-top:8px}
 .shell .folio-passage .link{color:var(--rust);font-size:14px}
-.shell .folio-passage .folio-note-text{font:15px/1.5 "Helvetica Neue",Helvetica,sans-serif;letter-spacing:0;color:var(--ink);margin:6px 0 10px}
+.shell .folio-passage .folio-note-text{font:15px/1.5 var(--sans);letter-spacing:0;color:var(--ink);margin:6px 0 10px}
 .folio-part{display:block;width:100%;text-align:left;padding:9px 0;border-top:1px solid var(--line);font-weight:400}
 .folio-part q{font:16px/1.45 var(--serif);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-decoration:underline 3px var(--mark);text-underline-offset:4px}
 .folio-part small{display:block;font-size:13px;line-height:1.4;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* Popover */
-#folioPop{--sheet:#fffefa;position:absolute;z-index:60;max-width:min(440px,calc(100vw - 24px));padding:7px 14px;background:var(--sheet);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 2px 4px #1b302a14,0 12px 32px #1b302a2b}
+#folioPop{--sheet:#fffefa;position:absolute;z-index:60;max-width:min(440px,calc(100vw - 24px));padding:7px 14px;background:var(--sheet);color:var(--ink);border:1px solid var(--line);border-radius:4px;box-shadow:0 2px 4px #1b302a14,0 12px 32px #1b302a2b}
 #folioPop[hidden]{display:none}
 #folioPop.editing{width:400px;padding:14px 16px}
 #folioPop[data-theme=wheat]{--sheet:#fbf1dc;--ink:#412f22;--muted:#654e3b;--line:#d6c6a5}
@@ -96,7 +96,7 @@ dialog:has(.folio-notebook){width:min(740px,94%);padding:32px 38px}
 .folio-filters [data-color][aria-pressed=true]::before{box-shadow:0 0 0 2px var(--paper),0 0 0 3.5px var(--ink)}
 .folio-notebook>.folio-error{color:var(--rust);font-size:14px}
 .folio-chapter[hidden],.folio-entry[hidden]{display:none}
-.folio-chapter h4{font:600 14px/1.4 "Helvetica Neue",Helvetica,sans-serif;color:var(--muted);margin:30px 0 0}
+.folio-chapter h4{font:600 14px/1.4 var(--sans);color:var(--muted);margin:30px 0 0}
 .folio-entry{padding:18px 0 12px;border-bottom:1px solid var(--line)}
 .folio-chapter .folio-entry:last-child{border-bottom:0}
 .folio-entry blockquote{margin:0;font:20px/1.62 var(--serif);letter-spacing:-.008em;overflow-wrap:anywhere}
@@ -117,7 +117,7 @@ dialog:has(.folio-notebook){width:min(740px,94%);padding:32px 38px}
   .folio-filters [data-color]{width:36px;margin-inline:-7px}
 }
 @media(max-width:680px){
-  #folioPop,#folioPop.editing{position:fixed;left:0;right:0;bottom:0;width:auto;max-width:none;border-width:1px 0 0;border-radius:14px 14px 0 0;padding:10px 18px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px #1b302a26}
+  #folioPop,#folioPop.editing{position:fixed;left:0;right:0;bottom:0;width:auto;max-width:none;border-width:1px 0 0;border-radius:0;padding:10px 18px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px #1b302a26}
   #folioPop .folio-row{gap:2px 12px}
   .folio-close{display:inline-flex;margin-left:auto;margin-right:-10px}
   .prose-para.has-note::after{right:0}

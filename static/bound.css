@@ -24,9 +24,12 @@
 body{font:16px/1.55 var(--sans);background:var(--paper)}
 button,a{font-size:15px;font-weight:500}
 button:hover,a:hover{color:inherit;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}
-.primary:hover,.icon:hover,.book:hover,.durations button:hover,.folder-btn:hover,.brand:hover,.missed:hover,.shelf-echo:hover{text-decoration:none}
+.primary:hover,.icon:hover,.book:hover,.durations button:hover,.folder-btn:hover,.brand:hover,.missed:hover,.shelf-echo:hover,.unfinished-row:hover,.note-row:hover{text-decoration:none}
+.unfinished-row:hover strong,.note-row:hover strong{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
 :focus-visible{outline:2px solid var(--cloth);outline-offset:3px;border-radius:2px}
 .bar :focus-visible,.hero :focus-visible,.tool :focus-visible,.paper :focus-visible,.evidence :focus-visible,.unfold-mobile :focus-visible{outline-color:var(--place)}
+.search input:focus-visible,#folioPop textarea:focus-visible,.folio-notebook textarea:focus-visible{outline:none}
+.search:has(input:focus-visible){outline:2px solid var(--place);outline-offset:3px}
 h1,h2,h3,.display{font-weight:400;letter-spacing:-.015em}
 .wrap{width:min(1240px,calc(100% - 96px))}
 .primary,.secondary{border-radius:3px;min-height:48px;padding:0 22px;font-size:16px;box-shadow:none;transition:background .18s,transform .18s var(--out)}
@@ -110,7 +113,7 @@ section.books{padding:56px 0 72px}
 .shelf-detail button{min-height:32px;font-size:15px}
 .shelf-detail button:hover{text-decoration-thickness:2px}
 .grid,.grid:not(.list){margin-top:30px;grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:44px 30px}
-.cover{border-radius:2px 0 0 2px;margin-right:clamp(3px,calc(var(--pages,8)*.4px),12px);box-shadow:0 18px 22px -16px #0007}
+.cover{border-radius:2px 0 0 2px;margin-right:12px;box-shadow:0 18px 22px -16px #0007}
 .cover:before{content:"";position:absolute;left:100%;top:3px;bottom:3px;width:clamp(3px,calc(var(--pages,8)*.4px),12px);border-radius:0 2px 2px 0;background:linear-gradient(90deg,#0002 1px,transparent 0) 0 0/3px 100%,#f3f3f3;box-shadow:inset 0 0 0 1px #0000001f}
 .cover:after{background:linear-gradient(90deg,#0000 0,#0003 4%,#fff3 5%,#0000 7%);box-shadow:inset 0 0 0 1px #00000012}
 .book{transition:transform .3s var(--out)}
@@ -134,7 +137,7 @@ section.books{padding:56px 0 72px}
 .saved-sitting h3{font-size:24px;margin-top:2px}
 
 /* Dialogs: a sheet with a cloth head */
-dialog{background:#fff;color:var(--ink);border-radius:4px;padding:0 32px 30px;width:min(560px,calc(100% - 32px));max-height:min(860px,92dvh);box-shadow:0 40px 80px -20px #0009;overscroll-behavior:contain}
+dialog{--green:var(--cloth);--rust:var(--cloth);background:#fff;color:var(--ink);border-radius:4px;padding:0 32px 30px;width:min(560px,calc(100% - 32px));max-height:min(860px,92dvh);box-shadow:0 40px 80px -20px #0009;overscroll-behavior:contain}
 dialog::backdrop{background:#0e0e0e8c;backdrop-filter:none}
 dialog[open]{animation:rise .32s var(--out)}
 @keyframes rise{from{transform:translateY(14px)}}
@@ -227,7 +230,7 @@ dialog.is-finale>.row h2{position:absolute;clip-path:inset(50%)}
 .path span{border:0;padding-left:0;font:400 20px var(--serif)}
 .path>span{border-left:1px solid #ffffff40;padding-left:20px}
 .path .link span{font:inherit;max-width:none}
-.lang-select,.shell[data-theme=night] .tool .lang-select{color:#fff;background:transparent;font-size:15px;max-width:150px;height:44px}
+.lang-select,.shell[data-theme=night] .tool .lang-select{color:#fff;background:transparent;font-size:15px;field-sizing:content;max-width:150px;height:44px}
 .lang-select:hover,.lang-select:focus{color:#fff}
 .lang-select option{color:#111;background:#fff}
 dialog .lang-select{color:var(--ink)}
@@ -237,6 +240,8 @@ dialog .lang-select{color:var(--ink)}
 .reader-caption{font-size:15px;margin-bottom:14px;align-items:baseline}
 .shell .reader-caption strong{font:400 21px/1.2 var(--serif);color:var(--ink)}
 .page,.shell .prose{box-shadow:0 26px 40px -26px #0006}
+.shell[data-theme=wheat] .page{background:var(--sheet)}
+.shell[data-theme=wheat] .page-sheet{mix-blend-mode:multiply}
 /* An open book: read pages stack up at the left, the rest wait at the right. */
 .page:before,.page:after,.shell .prose:before,.shell .prose:after{content:"";position:absolute;z-index:-1;top:4px;bottom:-4px;width:calc(min(var(--before),7)*4px);right:100%;background:linear-gradient(270deg,#0003 1px,transparent 0) 100% 0/4px 100%,color-mix(in oklab,var(--sheet) 88%,var(--cloth))}
 .page:after,.shell .prose:after{width:calc(min(var(--after),7)*4px);right:auto;left:100%;background:linear-gradient(90deg,#0003 1px,transparent 0) 0 0/4px 100%,color-mix(in oklab,var(--sheet) 88%,var(--cloth))}
@@ -274,10 +279,11 @@ aside.recap .link{color:var(--ink);font-size:15px}
 textarea.ruled,textarea.ruled:focus{height:352px;padding:0 32px;border-top:14px solid #fff;font:22px/40px var(--text);color:var(--ink);background:linear-gradient(transparent 39px,var(--line) 39px) 0 0/100% 40px local,#fff;border-radius:2px;box-shadow:0 34px 44px -28px #0008;caret-color:var(--cloth)}
 textarea.ruled::placeholder{color:var(--muted);font-family:var(--serif)}
 .pad .primary{background:#fff;color:var(--cloth);margin-left:auto}
+.pad .primary:disabled{opacity:.72}
 .pad .primary:hover{background:#ffffffe6;color:var(--cloth)}
 .pad .actions{margin-top:24px}
 .status{color:var(--on);font-size:16px}
-.speak-active{color:var(--place)!important}
+.speak-active,#listenBook.speak-active,#speakBtn.speak-active{color:var(--place)}
 .second .before{color:var(--on-soft);font-size:16px;margin:0 0 14px}
 .second .situation{font:23px/1.45 var(--text)}
 .second h1{font-size:36px;margin:20px 0 24px}
@@ -389,6 +395,9 @@ textarea.ruled::placeholder{color:var(--muted);font-family:var(--serif)}
   .tool{height:60px;padding:0 14px}
   .tool .path{gap:12px}
   .shell .pager{font-size:15px}.shell .pager .icon{width:44px}
+  .shell #readerBackBtn{min-width:44px;margin-left:-12px}
+  .shell #toggleCleanBtn,.shell #appearance{min-width:44px}
+  #showRecapMobBtn{min-height:44px}
   .shell .tool nav:last-child{gap:6px}
   .shell .tool .lang-select{max-width:120px;font-size:15px}
   .shell .reading,.shell .reading.solo{width:100%;padding-top:20px}
@@ -424,7 +433,7 @@ textarea.ruled::placeholder{color:var(--muted);font-family:var(--serif)}
   .note .actions .primary{min-height:50px}
   .evidence{padding:20px 20px 40px}
   .transcript.mobile{font:19px/1.5 var(--text)}
-  .transcript mark{background:var(--place)}
+  .transcript mark{background:var(--place);color:#1a1a1a}
 }
 @media(max-width:360px){
   .hero .opening{font-size:27px;margin-top:22px}

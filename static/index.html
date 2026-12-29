@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Folio · Library</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23a74226' d='M1 7q5 0 10 4v12Q6 19 1 19zm22 0q-6 0-10 4v12q5-4 10-4zM6 1q4 1 6 5 2-4 6-5v5q-4 1-6 4-2-3-6-4z'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23f2b33d' d='M1 7q5 0 10 4v12Q6 19 1 19zm22 0q-6 0-10 4v12q5-4 10-4zM6 1q4 1 6 5 2-4 6-5v5q-4 1-6 4-2-3-6-4z'/%3E%3C/svg%3E">
 <style>
 @layer base,features;
 @import url("/static/reading.css") layer(features);
@@ -182,7 +182,7 @@ textarea.ruled::placeholder{color:#727e76;font-style:italic}
 textarea.ruled:focus{background:repeating-linear-gradient(transparent 0 35px,#b8c6bc 35px 36px)}
 .time{font-size:14px;gap:7px;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
 .pad .actions{justify-content:space-between}
-.speak-active{color:var(--rust)!important}
+.speak-active{color:var(--rust)}
 .status{margin-top:14px;color:var(--muted);font-size:13.5px}
 
 /* VIEW 3B: Non-Punitive Recall Review + Synced Highlighted Source Page */
@@ -438,8 +438,18 @@ function getHeroPick(){
   return null;
 }
 
+// Back returns to the shelf, or from Recall to the page, rather than leaving Folio.
+const reading = () => !['shelf', 'recommend'].includes(state.view);
+addEventListener('popstate', () => {
+  if(dialog.open) dialog.close();
+  else if(state.view === 'reader') return goHome();
+  else if(reading()) return returnToReader();
+  if(reading()) history.pushState({reading: true}, '');
+});
+
 function render(){
   clearInterval(state.timer);
+  if(reading() && !history.state?.reading) history.pushState({reading: true}, '');
   if(state.view !== 'reader') stopListening();
   if(state.view === 'reader' && state.reader){
     document.title = 'Folio · ' + cleanChapterTitle(state.reader.chapter.title);
@@ -536,7 +546,7 @@ function renderShelfView(){
           ${!matched && !tomorrow && bookObj?.bookmark ? memoryLink(bookObj.bookmark) : ''}
           ${!matched && !tomorrow && !bookObj?.bookmark && lib.recalls.some(n => n.book_id === pick.book_id)
             ? `<button id="lastNote" class="shelf-memory"><span>“${esc(lib.recalls.find(n => n.book_id === pick.book_id).transcript)}”</span><small>Your last note · See the original page</small></button>` : ''}
-          ${matched ? `<p class="match-reason">${state.rec.loose ? 'None of your books use those words, but this comes closest. ' : ''}${esc(sittingReason(pick))}</p>` : ''}
+          ${matched ? `<p class="match-reason">${state.rec.loose ? 'No exact match, but this comes closest. ' : ''}${esc(sittingReason(pick))}</p>` : ''}
           ${matched && pick.hook ? `<p class="hook">${esc(pick.hook)}</p>` : ''}
           <div class="actions">
             <button type="button" class="primary" id="heroReadBtn" data-open-ch="${esc(pick.id)}" data-book="${esc(pick.book_id)}" data-mode="${featMode}" data-resume-pg="${matched ? pick.start_page : pick.last_read_page || pick.start_page}">${primaryTxt}</button>
@@ -824,7 +834,7 @@ function openFolderDialog(focusFiltered = false){
   const dupHtml = lib?.duplicates?.length ? `
     <div class="audit-sec">
       <div class="dialog-sub" style="margin-bottom:4px;font-weight:600;color:var(--ink)">Skipped duplicates (${lib.duplicates.length})</div>
-      ${lib.duplicates.map(d => `<div class="audit-row"><div><strong>${esc(d.filename)}</strong><small>${d.pages}p · ${d.size_mb} MB</small></div></div>`).join('')}
+      ${lib.duplicates.map(d => `<div class="audit-row"><div><strong>${esc(d.filename)}</strong><small>${d.pages}p</small></div></div>`).join('')}
     </div>` : '';
 
   const localControls = state.publicMode ? '' : `
@@ -839,6 +849,7 @@ function openFolderDialog(focusFiltered = false){
 
   showDialog('Reading folder', `
     <p>${state.publicMode ? 'The demo deletes your shelf seven days after your last visit. Use non-sensitive books. Install Folio locally to keep your library.' : 'Folio never moves or renames your files. Live sorting sends filenames and short excerpts to Sarvam.'}</p>
+    ${focusFiltered === true ? filteredHtml + dupHtml : ''}
     <button type="button" class="folder-btn" id="uploadPdfBtn">
       <strong>Add PDFs or EPUBs</strong>
       <span>Select one or more DRM-free books · 15 MB each. Sarvam receives excerpts for sorting and chapter detection.</span>
@@ -849,8 +860,7 @@ function openFolderDialog(focusFiltered = false){
       <strong>Sample shelf</strong>
       <span>Seven sample books, with some paperwork to sort out</span>
     </button>
-    ${filteredHtml}
-    ${dupHtml}
+    ${focusFiltered === true ? '' : filteredHtml + dupHtml}
   `);
 
   $('#uploadPdfBtn')?.addEventListener('click', () => $('#uploadPdfInp')?.click());
@@ -872,9 +882,6 @@ function openFolderDialog(focusFiltered = false){
       render();
     });
   });
-  if(focusFiltered === true){
-    setTimeout(() => $('#filteredAuditSec')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 20);
-  }
 }
 
 async function runScan(payload){
@@ -1283,7 +1290,7 @@ function renderReaderView(){
   const showsOriginal = r.clean && state.readLang !== 'en-IN' && isUnfoldActive;
   const unfoldInnerHtml = showsOriginal
     ? `<p class="unfold-trans" lang="en">${esc(r.selectedParagraphText)}</p>
-       ${u?.gloss && u.model !== 'offline' ? `<p class="unfold-gloss">${esc(u.gloss)}</p>` : r.unfolding ? '<p class="recap-loading" style="color:var(--muted)">Adding a note…</p>' : ''}`
+       ${u?.gloss && u.model !== 'offline' ? `<p class="unfold-gloss">${esc(u.gloss)}</p>` : r.unfolding ? '<p class="recap-loading" style="color:var(--muted)">Loading the margin note…</p>' : ''}`
     : r.unfolding && !u
     ? `<p class="recap-loading" style="color:var(--muted)">Unfolding passage…</p>`
     : u
@@ -1567,7 +1574,7 @@ function startClock(){
   state.timer = setInterval(() => {
     const secs = Math.max(0, limit - state.elapsed - Math.floor((Date.now() - state.started) / 1000));
     const el = $('#clockTime');
-    if(el) el.textContent = secs ? '0:' + String(secs).padStart(2, '0') : (state.challenge ? '0:00' : '1 min');
+    if(el) el.textContent = secs ? Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') : (state.challenge ? '0:00' : '1 min');
     if(!secs){ clearInterval(state.timer); state.started = 0; state.elapsed = limit; }
   }, 250);
 }
@@ -1597,7 +1604,7 @@ function renderRecallInputView(){
             <small>Chapter ${ch.idx || 1} · ${r.firstPage === r.page ? 'p. ' + r.page : 'pp. ' + r.firstPage + '–' + r.page}</small>
           </div>
           ${!task && !r.review && r.firstPage > ch.start_page
-            ? `<label class="recall-range"><input id="wholeSoFar" type="checkbox"> Include pp. ${ch.start_page}–${r.firstPage - 1}</label>`
+            ? `<label class="recall-range"><input id="wholeSoFar" type="checkbox"> Include ${ch.start_page === r.firstPage - 1 ? 'p. ' + ch.start_page : `pp. ${ch.start_page}–${r.firstPage - 1}`}</label>`
             : r.book.shelf === 'fiction_narrative' ? '' : `<div class="row time">${icon('clock')}<span id="clockTime">${timeTxt}</span></div>`}
         </div>
         ${task ? `

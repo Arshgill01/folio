@@ -211,7 +211,7 @@ def verify_bulbul_and_features(base_url: str) -> None:
         assert page.get_attribute("#listenBook", "aria-pressed") == "true"
         assert 1 <= len(speak_calls) <= 3, f"Expected at most two clips ahead, got {len(speak_calls)} calls"
         meta_lower = page.inner_text("#listenMeta").lower()
-        assert "1 /" in meta_lower and "bulbul" in meta_lower, meta_lower
+        assert "1 /" in meta_lower and "device" not in meta_lower, meta_lower
 
         # 2. Pause, Step Forward, Step Back (verifying LRU blob cache), Pace change
         page.click("#listenToggle")

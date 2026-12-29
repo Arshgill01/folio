@@ -48,8 +48,13 @@ def test_a_visitor_finds_the_same_shelf_after_the_server_restarts(tmp_path, monk
     hosted_shelf.forget_old(tmp_path / "keep")
     assert (tmp_path / "keep" / sid).exists()
     os.utime(tmp_path / "keep" / sid / "seen", (0, 0))
-    hosted_shelf.forget_old(tmp_path / "keep")
-    assert not (tmp_path / "keep" / sid).exists()
+    # Any other visitor's save clears it, from the volume and from this server's own disk.
+    mine = tmp_path / "sessions"
+    for name in (sid, "c" * 32):
+        LibraryStore(mine / name, tmp_path / "session-notes" / name)
+    hosted_shelf._save("c" * 32, mine / ("c" * 32), tmp_path / "session-notes" / ("c" * 32))
+    assert not (tmp_path / "keep" / sid).exists() and not (mine / sid).exists()
+    assert (tmp_path / "keep" / ("c" * 32)).exists() and (mine / ("c" * 32)).exists()
 
 
 def test_only_the_bundled_story_keeps_its_spoken_clips(tmp_path, monkeypatch):

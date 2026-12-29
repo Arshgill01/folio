@@ -1160,7 +1160,7 @@ class LibraryStore:
                 levels = {}
                 for level, title, page in toc_raw:
                     title = " ".join(str(title).split())
-                    if 1 <= page <= n_pages and len(title) >= 2 and not SKIP_TOC_RE.match(title):
+                    if 1 <= page <= n_pages and title and not SKIP_TOC_RE.match(title):
                         levels.setdefault(level, []).append((title[:96], int(page)))
                 # Some publishers put the book or volume at level 1 and chapters beneath it.
                 entries = levels.get(1, [])
@@ -3315,7 +3315,7 @@ class LibraryStore:
                 )
                 depth = grade["depth_score"]
                 miscon = grade["has_misconception"]
-                if depth >= 1.6 and not miscon and not delta.get("nailed"):
+                if depth >= 1.6 and not delta.get("nailed"):
                     try:  # A good note with no credit is a poor reply, so ask once more.
                         delta = await sarvam.recall_delta(http, ch["book_title"], ch["title"], tagged, cleaned)
                     except (httpx.HTTPError, sv.SarvamAPIError):
@@ -3338,6 +3338,7 @@ class LibraryStore:
                             )
                             echo_craft_ms = int(crafted.get("_elapsed_ms") or 0)
                             bridge_sentence = " ".join(str(crafted.get("bridge_sentence") or "").split()).strip('"“”')
+                            bridge_sentence = bridge_sentence.replace("Book A", ch["book_title"]).replace("Book B", ch_b["book_title"])
                             raw_quote = str(crafted.get("quote") or "").strip()
                             try:
                                 claimed_page = int(crafted.get("page") or ch_b["start_page"])
@@ -3376,10 +3377,12 @@ class LibraryStore:
                 headline = "You remembered a lot of this." if len(nailed) > 2 else "You remembered this."
             if depth < 1.1 and headline.lower().startswith("you remembered"):
                 headline = "That note missed this chapter’s main thread."
-            elif depth >= 1.6 and not miscon and any(
+            elif depth >= 1.6 and any(
                 k in headline.lower() for k in ("missed this chapter", "missed the chapter", "off-topic", "unrelated")
             ):
                 headline = f"You remembered {nailed[0].rstrip('.').lower()}." if nailed else "You held onto the chapter’s core idea."
+                if miscon:
+                    headline = "Much of this is right. One detail is different on the page."
             raw_missed = (delta.get("missed") or [])[:2]
             missed = []
             for m in raw_missed:
@@ -3415,6 +3418,8 @@ class LibraryStore:
                     missed.insert(0, {"lead": "The part you forgot", "point": quote, "quote": quote, "page": pg,
                                       "rects": rects, "focus_y": focus_y, "asked": True})
                     del missed[2:]
+            if miscon and not missed and headline.startswith("Much of this is right."):
+                headline = "You remembered much of this."
             takeaway = str(delta.get("one_line_takeaway") or "").strip()
             if not headline:
                 headline = (

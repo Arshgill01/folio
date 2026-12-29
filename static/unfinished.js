@@ -38,7 +38,7 @@ function openUnfinished(lib){
     if(copies(b)) details.push(copies(b)+1+' copies found');
     return `<button class="unfinished-row" data-index="${i}">
       <img src="${esc(b.cover_url)}" alt="">
-      <span><strong>${esc(b.title)}</strong><small>${details.join(' · ')}</small></span>
+      <span><strong>${esc(displayBookMeta(b).title)}</strong><small>${details.join(' · ')}</small></span>
       <span>~${pacedMinutes(b,b.remaining_minutes)} min ${icon('right')}</span>
     </button>`;
   });
@@ -65,7 +65,7 @@ function openUnfinished(lib){
         ? remaining.sittings === 1 ? 'You could finish this book today.' : `About ${remaining.sittings} sittings at ${minutes} minutes a day.`
         : reason || 'Some pages may take a little longer.';
       const range = pick && (pick.start_page === pick.end_page ? 'p. '+pick.start_page : 'pp. '+pick.start_page+'–'+pick.end_page);
-      panel.innerHTML = `<h3>${esc(b.title)}</h3><p>${esc(estimate)}</p>
+      panel.innerHTML = `<h3>${esc(displayBookMeta(b).title)}</h3><p>${esc(estimate)}</p>
         ${pick ? `<small>${esc(cleanChapterTitle(pick.title))} · ${range} · ~${pick.est_min} min</small>` : ''}
         ${paceReason(b) ? '<small>'+esc(paceReason(b))+'</small>' : ''}
         <div class="actions">${pick ? `<button id="quickRead" class="primary">${started(b)?'Continue':'Start reading'} ${icon('arrow')}</button>` : ''}

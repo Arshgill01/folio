@@ -269,6 +269,7 @@
 #tomorrowDialog .tm-meta-line{font-size:16px;margin:0}
 #tomorrowDialog .tm-question{margin:10px 0 18px;padding:0;border:0;font:30px/1.24 var(--serif);text-wrap:balance}
 #tomorrowDialog .end-links button{font-size:16px;min-height:48px}
+#tomorrowSkip{margin-left:auto}
 .tm-said{font:italic 24px/1.36 var(--serif);margin:12px 0 0}
 .tm-line{margin-top:20px}
 .tm-line small{font-size:15px;color:var(--muted)}
