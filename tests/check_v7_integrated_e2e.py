@@ -13,15 +13,12 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 CAP_DIR = ROOT / ".ui_captures"
-SECRET_FILE = Path("/Users/arshdeepsingh/.t3/userdata/secrets/files/01394b23f849061b50134c97da061e88")
 
 
 def _load_key() -> str:
     k = os.environ.get("SARVAM_API_KEY", "").strip()
     if k:
         return k
-    if SECRET_FILE.is_file():
-        return SECRET_FILE.read_text(encoding="utf-8").strip()
     raise RuntimeError("SARVAM_API_KEY missing.")
 
 

@@ -24,13 +24,12 @@ ROOT = Path(__file__).resolve().parent.parent
 PORT = 8774
 BASE_URL = f"http://127.0.0.1:{PORT}"
 CAP_DIR = Path(os.environ.get("CAPTURE_DIR", ROOT / ".ui_captures"))
-DEFAULT_SECRET_FILE = Path("/Users/arshdeepsingh/.t3/userdata/secrets/files/01394b23f849061b50134c97da061e88")
 
 
 def _load_env_with_key() -> dict[str, str]:
     env = dict(os.environ)
     if not env.get("SARVAM_API_KEY", "").strip():
-        secret_path = Path(env.get("SARVAM_SECRET_FILE", str(DEFAULT_SECRET_FILE)))
+        secret_path = Path(env.get("SARVAM_SECRET_FILE", ""))
         if secret_path.is_file():
             env["SARVAM_API_KEY"] = secret_path.read_text(encoding="utf-8").strip()
     return env

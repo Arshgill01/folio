@@ -1,0 +1,430 @@
+{
+  "documents": [
+    {
+      "id": "thinkpython2",
+      "filename": "thinkpython2.pdf",
+      "source_url": "https://greenteapress.com/thinkpython2/thinkpython2.pdf",
+      "sha256": "6033000bac3f9268ad75ee041bf8e5d9a3bc8a33bb156399cbd014918cb59f94",
+      "expected_is_book": true,
+      "expected_shelf": "cs_ml"
+    },
+    {
+      "id": "thinkos",
+      "filename": "thinkos.pdf",
+      "source_url": "https://greenteapress.com/thinkos/thinkos.pdf",
+      "sha256": "a2fc778e3e8bb763d245c9d299e93c88b218cbd891a68b0575e4a5db4b64afc6",
+      "expected_is_book": true,
+      "expected_shelf": "cs_ml"
+    },
+    {
+      "id": "thinkstats2",
+      "filename": "thinkstats2.pdf",
+      "source_url": "https://greenteapress.com/thinkstats2/thinkstats2.pdf",
+      "sha256": "5dbea9094f3606472087e16dc920ae6b87d680f5cff3f3142e6a58a78d9cf567",
+      "expected_is_book": true,
+      "expected_shelf": "cs_ml"
+    },
+    {
+      "id": "book_of_proof",
+      "filename": "Main.pdf",
+      "source_url": "https://richardhammack.github.io/BookOfProof/Main.pdf",
+      "sha256": "e0e471ca794ddda7bc46704b22885e1582350b7fc5881f8ba9a61b3747ec79fd",
+      "expected_is_book": true,
+      "expected_shelf": "math_eng"
+    },
+    {
+      "id": "ladw",
+      "filename": "LADW_2017-09-04.pdf",
+      "source_url": "https://www.math.brown.edu/streil/papers/LADW/LADW_2017-09-04.pdf",
+      "sha256": "d4659dd7b1c1f9d6a8f78cda7a636354d191eb8a8cbd40f12042d59e83c4074f",
+      "expected_is_book": true,
+      "expected_shelf": "math_eng"
+    },
+    {
+      "id": "thinkdsp",
+      "filename": "thinkdsp.pdf",
+      "source_url": "https://greenteapress.com/thinkdsp/thinkdsp.pdf",
+      "sha256": "db7e01991f83f66d8e93aefd53bed4af235b7439e536cd937e657df89e37afec",
+      "expected_is_book": true,
+      "expected_shelf": "math_eng"
+    },
+    {
+      "id": "tae_kim_japanese",
+      "filename": "tae_kim_japanese_grammar.pdf",
+      "source_url": "https://guidetojapanese.org/grammar_guide.pdf",
+      "sha256": "2626fad9abbccad41838c318aeb2e6a0e8877cd1df3f0db3887b3d6eeb035397",
+      "expected_is_book": true,
+      "expected_shelf": "languages"
+    },
+    {
+      "id": "fsi_hindi",
+      "filename": "Fsi-HindiActiveIntroduction-StudentText.pdf",
+      "source_url": "https://fsi-languages.yojik.eu/languages/FSI/Hindi/Fsi-HindiActiveIntroduction-StudentText.pdf",
+      "sha256": "8a0f1e03553fc46ab3f57f166ab713c93c284ba733c50cf2e2f1d6d7498b30c6",
+      "expected_is_book": true,
+      "expected_shelf": "languages"
+    },
+    {
+      "id": "fsi_french",
+      "filename": "Fsi-FrenchPhonology-InstructorsManual.pdf",
+      "source_url": "https://fsi-languages.yojik.eu/languages/FSI/French/Fsi-FrenchPhonology-InstructorsManual.pdf",
+      "sha256": "fdbce5794da56177b9ca96188b384b55f806ac4b886d8aaa6b6024d52260b4c2",
+      "expected_is_book": true,
+      "expected_shelf": "languages"
+    },
+    {
+      "id": "gandhi_autobiography",
+      "filename": "An-Autobiography.pdf",
+      "source_url": "https://www.mkgandhi.org/ebks/An-Autobiography.pdf",
+      "sha256": "e037b77ef3f1bc87ba551d0ac8032aa8d4aa1f083012842ec4458b43c51b6883",
+      "expected_is_book": true,
+      "expected_shelf": "fiction_narrative"
+    },
+    {
+      "id": "jungle_book",
+      "filename": "the-jungle-book.pdf",
+      "source_url": "https://www.planetebook.com/free-ebooks/the-jungle-book.pdf",
+      "sha256": "92dce89c52a5e4cbe91999afc813759950e0a1f39df38ca8765377ea14576469",
+      "expected_is_book": true,
+      "expected_shelf": "fiction_narrative"
+    },
+    {
+      "id": "pride_and_prejudice",
+      "filename": "pride-and-prejudice.pdf",
+      "source_url": "https://www.planetebook.com/free-ebooks/pride-and-prejudice.pdf",
+      "sha256": "1ff44962741c67433d69c213847a934028708585ecbf042e4550c49979974778",
+      "expected_is_book": true,
+      "expected_shelf": "fiction_narrative"
+    },
+    {
+      "id": "heart_of_darkness",
+      "filename": "heart-of-darkness.pdf",
+      "source_url": "https://www.planetebook.com/free-ebooks/heart-of-darkness.pdf",
+      "sha256": "3338fda1bc8ebc966f1e49edf9df02aa1652dd77bbe485186a14f6a6d49c64ba",
+      "expected_is_book": true,
+      "expected_shelf": "fiction_narrative"
+    },
+    {
+      "id": "hind_swaraj",
+      "filename": "hind_swaraj.pdf",
+      "source_url": "https://www.mkgandhi.org/ebks/hind_swaraj.pdf",
+      "sha256": "54430ce0fada02a3529f6a9f359986ab650ca5061a4566814a01972e17b5600e",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "all_men_are_brothers",
+      "filename": "AllMenAreBrothers.pdf",
+      "source_url": "https://www.mkgandhi.org/ebks/AllMenAreBrothers.pdf",
+      "sha256": "76fd35d50aeab58a0897318314d2b80255c8fde66667f0f7e5595d4f4b708d35",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "descartes_meditations",
+      "filename": "descartes1641.pdf",
+      "source_url": "https://www.earlymoderntexts.com/assets/pdfs/descartes1641.pdf",
+      "sha256": "257be383cb4aed7cd7acd8fa8419b2a4fafff7ffc47fd40cd9450fb46bdc315f",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "mill_liberty",
+      "filename": "mill1859.pdf",
+      "source_url": "https://www.earlymoderntexts.com/assets/pdfs/mill1859.pdf",
+      "sha256": "049e26088d15e94ee8555ff183a441fdd21541d4cf5a71ba53aded340823084d",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "hume_enquiry",
+      "filename": "hume1748.pdf",
+      "source_url": "https://www.earlymoderntexts.com/assets/pdfs/hume1748.pdf",
+      "sha256": "9c2c251dd2c4f329f4e9d184de7e75f7aa046db8b894f572192b2bcb7edcee75",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "arxiv_resnet",
+      "filename": "1512.03385.pdf",
+      "source_url": "https://arxiv.org/pdf/1512.03385.pdf",
+      "sha256": "1e0651b6810ecba34a3dbc5b5b0209226f889004607c1f203540a48d64e5a93a",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "arxiv_transformer",
+      "filename": "1706.03762.pdf",
+      "source_url": "https://arxiv.org/pdf/1706.03762.pdf",
+      "sha256": "bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "arxiv_lora",
+      "filename": "2106.09685.pdf",
+      "source_url": "https://arxiv.org/pdf/2106.09685.pdf",
+      "sha256": "e9a0d3128767db616085dc0f4e6e455e672e89af823e8ed1282793682787395a",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "arxiv_indicbert",
+      "filename": "2212.05409.pdf",
+      "source_url": "https://arxiv.org/pdf/2212.05409.pdf",
+      "sha256": "8557a53823518382dec3a2b9fbccfa8eafe5e7a3707e80b1fec6b0a1298b3437",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "arxiv_indictrans2",
+      "filename": "2305.16307.pdf",
+      "source_url": "https://arxiv.org/pdf/2305.16307.pdf",
+      "sha256": "53211571f644faaaa1226d86ad0a1f3496d1c919a254493abfa14403accfe474",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "cs224n_slides_python",
+      "filename": "2024 CS224N Python Review Session Slides.pptx.pdf",
+      "source_url": "https://web.stanford.edu/class/cs224n/slides_w25/2024%20CS224N%20Python%20Review%20Session%20Slides.pptx.pdf",
+      "sha256": "17ef722b88a092a524ec7d5575c7687908d4f8f6ab96948cf4ed6bb988824b8b",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "cs224n_slides_wordvecs",
+      "filename": "cs224n-2026-lecture02-wordvecs.pdf",
+      "source_url": "https://web.stanford.edu/class/cs224n/slides_w26/cs224n-2026-lecture02-wordvecs.pdf",
+      "sha256": "fd0b4ad8af88732a64ce947e044b827ef8e05c8dcb808878b4762958ac078c29",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "cs224n_slides_neuralnets",
+      "filename": "cs224n-2026-lecture03-neuralnets.pdf",
+      "source_url": "https://web.stanford.edu/class/cs224n/slides_w26/cs224n-2026-lecture03-neuralnets.pdf",
+      "sha256": "8aae94ed012561752b0e064e7d1d6d6f81ebb973da4d19e44693e3f0763cf773",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "cbse_chemistry_syllabus",
+      "filename": "CBSE_Chemistry_SrSec_2024-25.pdf",
+      "source_url": "https://cbseacademic.nic.in/web_material/CurriculumMain25/SrSec/Chemistry_SrSec_2024-25.pdf",
+      "sha256": "3d33e9eb502d192a5de11df04e3be2432cc4590975b64bcbe2e2f1468f58e4f2",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "cbse_physics_syllabus",
+      "filename": "CBSE_Physics_SrSec_2024-25.pdf",
+      "source_url": "https://cbseacademic.nic.in/web_material/CurriculumMain25/SrSec/Physics_SrSec_2024-25.pdf",
+      "sha256": "ebe8c50ccf1401567c6741195f4baf378627011869f9c7decffff8ab2b405e25",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "india_budget_speech",
+      "filename": "budget_speech.pdf",
+      "source_url": "https://www.indiabudget.gov.in/doc/budget_speech.pdf",
+      "sha256": "f874eeb4f4e6c1a3e50340c31ac76815d72a8777cc08c5ac4845701006fcc8fc",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "india_budget_glance",
+      "filename": "budget_at_a_glance.pdf",
+      "source_url": "https://www.indiabudget.gov.in/doc/Budget_at_Glance/budget_at_a_glance.pdf",
+      "sha256": "c64dde0951fa592b3b3948a4686a610bf902b77f7ada1a8eb3c9a9b2c53b5789",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "irs_iw2w3",
+      "filename": "iw2w3.pdf",
+      "source_url": "https://www.irs.gov/pub/irs-pdf/iw2w3.pdf",
+      "sha256": "d16b9f506f039f5af24f01fad699b0b60d392ac7920fcff528c7d97740c792b6",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "rfc9110",
+      "filename": "rfc9110.pdf",
+      "source_url": "https://www.rfc-editor.org/rfc/rfc9110.pdf",
+      "sha256": "60b30efa1048900833d1758440247fe8ac85a3134f2327388dcb24e07d814c89",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "rfc9114",
+      "filename": "rfc9114.pdf",
+      "source_url": "https://www.rfc-editor.org/rfc/rfc9114.pdf",
+      "sha256": "ecc538dc3d8e9cb3f8d73c3c10189f91bdc7b81f80c570ce658760e5d6f5db84",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    }
+  ],
+  "staged_duplicates": [
+    {
+      "source_doc_id": "thinkpython2",
+      "duplicate_filename": "thinkpython2 (1).pdf",
+      "notes": "Browser-style exact duplicate of a CS textbook"
+    },
+    {
+      "source_doc_id": "gandhi_autobiography",
+      "duplicate_filename": "An-Autobiography_copy.pdf",
+      "notes": "Exact duplicate of an Indian autobiography book"
+    },
+    {
+      "source_doc_id": "india_budget_speech",
+      "duplicate_filename": "budget_speech (1).pdf",
+      "notes": "Exact duplicate of a long Indian non-book confounder"
+    }
+  ],
+  "topic_queries": [
+    {
+      "id": "q01_python_programming",
+      "intent": "I want to learn Python programming fundamentals, functions, recursion, and data structures",
+      "relevant_doc_ids": [
+        "thinkpython2"
+      ],
+      "secondary_doc_ids": [
+        "thinkstats2"
+      ],
+      "max_minutes": null,
+      "notes": "Tests Python book retrieval and whether CS224N Python slides leak into recommendations."
+    },
+    {
+      "id": "q02_operating_systems",
+      "intent": "I have 15 minutes to read about operating systems, virtual memory, processes, and threads",
+      "relevant_doc_ids": [
+        "thinkos"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": 15,
+      "notes": "Tests systems topic + time constraint parsing (15 min)."
+    },
+    {
+      "id": "q03_statistics_eda",
+      "intent": "Practical exploratory data analysis, probability distributions, and hypothesis testing in Python",
+      "relevant_doc_ids": [
+        "thinkstats2"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests statistics / EDA topic retrieval."
+    },
+    {
+      "id": "q04_linear_algebra",
+      "intent": "University mathematics chapters on vector spaces, matrices, eigenvalues, and linear transformations",
+      "relevant_doc_ids": [
+        "ladw"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests math textbook retrieval with cryptic filename LADW_2017-09-04.pdf."
+    },
+    {
+      "id": "q05_math_proofs",
+      "intent": "How to write mathematical proofs, sets, logic, mathematical induction, and equivalence relations",
+      "relevant_doc_ids": [
+        "book_of_proof"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests math textbook retrieval with cryptic filename Main.pdf."
+    },
+    {
+      "id": "q06_signal_processing",
+      "intent": "Digital signal processing, Fourier transforms, spectral decomposition, and sound waves",
+      "relevant_doc_ids": [
+        "thinkdsp"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests engineering / DSP textbook retrieval."
+    },
+    {
+      "id": "q07_japanese_grammar",
+      "intent": "Learn Japanese grammar, particles, verb conjugation, and writing scripts",
+      "relevant_doc_ids": [
+        "tae_kim_japanese"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests language-learning book retrieval."
+    },
+    {
+      "id": "q08_indian_home_rule",
+      "intent": "Mahatma Gandhi philosophy on Indian home rule, swaraj, non-violence, and civilization",
+      "relevant_doc_ids": [
+        "hind_swaraj",
+        "all_men_are_brothers"
+      ],
+      "secondary_doc_ids": [
+        "gandhi_autobiography"
+      ],
+      "max_minutes": null,
+      "notes": "Tests Indian philosophy retrieval and checks against Indian government/paper confounder leakage."
+    },
+    {
+      "id": "q09_liberty_free_speech",
+      "intent": "Philosophical essay on freedom of thought, free speech, individuality, and limits of authority",
+      "relevant_doc_ids": [
+        "mill_liberty"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests political philosophy retrieval (cryptic filename mill1859.pdf)."
+    },
+    {
+      "id": "q10_epistemology_doubt",
+      "intent": "Classic philosophy on skepticism, radical doubt, human understanding, and causation",
+      "relevant_doc_ids": [
+        "descartes_meditations",
+        "hume_enquiry"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests epistemology retrieval (cryptic filenames descartes1641.pdf, hume1748.pdf)."
+    },
+    {
+      "id": "q11_light_tired_fiction",
+      "intent": "I am tired and burnt out, give me a light relaxing classic novel or short story to unwind",
+      "relevant_doc_ids": [
+        "jungle_book",
+        "pride_and_prejudice",
+        "heart_of_darkness"
+      ],
+      "secondary_doc_ids": [
+        "gandhi_autobiography"
+      ],
+      "max_minutes": null,
+      "notes": "Tests mood/cognitive-load matching for light fiction reading."
+    },
+    {
+      "id": "q12_gandhi_memoir",
+      "intent": "Autobiography and personal memoir of Gandhi's early life in India, London, and South Africa",
+      "relevant_doc_ids": [
+        "gandhi_autobiography"
+      ],
+      "secondary_doc_ids": [
+        "all_men_are_brothers",
+        "hind_swaraj"
+      ],
+      "max_minutes": null,
+      "notes": "Tests Indian narrative non-fiction / autobiography retrieval."
+    },
+    {
+      "id": "q13_short_mowgli_story",
+      "intent": "Short relaxing adventure story in 15 minutes set in the Indian jungle with Mowgli and wolves",
+      "relevant_doc_ids": [
+        "jungle_book"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": 15,
+      "notes": "Tests narrative retrieval + 15-minute constraint."
+    }
+  ]
+}

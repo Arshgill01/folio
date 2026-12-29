@@ -253,6 +253,9 @@ textarea.ruled:focus{background:repeating-linear-gradient(transparent 0 35px,#b8
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
+<link rel="stylesheet" href="/static/reading.css">
+<script src="/static/planner.js"></script>
+<script src="/static/reading.js"></script>
 </head>
 <body>
 <div id="app"></div>
@@ -404,7 +407,7 @@ const state = {
   listView: false,
   query: '',
   rec: null,
-  reader: null, // { book, chapter, page, clean, reflowMd, recapOpen, recapData }
+  reader: null, // { book, chapter, page, clean, cleanPages, recapOpen, recapData }
   draft: '',
   timer: null,
   started: 0,
@@ -451,6 +454,7 @@ function getHeroPick(){
   if(state.view === 'recommend' && state.rec?.picks?.length){
     return { matched: true, pick: state.rec.picks[0] };
   }
+  if(state.view === 'recommend') return null;
   const feat = state.lib?.featured;
   if(feat?.pick) return { matched: false, pick: feat.pick };
   return null;
@@ -482,6 +486,12 @@ function render(){
     app.innerHTML = renderShelfView();
     wireShelfEvents();
   }
+  if(state.lib?.live_api_configured === false){
+    for(const control of app.querySelectorAll('#listenRecapBtn,#listenUnfoldBtn,#listenUnfoldMobBtn,#speakBtn,#langSel')){
+      control.hidden = true;
+      control.style.display = 'none';
+    }
+  }
   mountArt();
 }
 
@@ -500,8 +510,11 @@ function renderShelfView(){
     ? `Check memory ${icon('arrow')}`
     : featMode === 'continue' && pick?.last_read_page > pick?.start_page
       ? `Continue · p. ${pick.last_read_page} ${icon('arrow')}`
+      : matched && pick.end_page < pick.chapter_end_page ? `Read to p. ${pick.end_page} ${icon('arrow')}`
       : `Read chapter ${icon('arrow')}`;
   const bookObj = pick ? lib.books.find(b => b.id === pick.book_id) : null;
+  const firstLine = !matched && !bookObj?.bookmark && !bookObj?.last_opened_at && bookObj?.shelf === 'fiction_narrative'
+    ? pick?.opening?.match(/^.{30,134}?[.!?。](?=\s|$)/u)?.[0] : null;
   const chCount = bookObj?.chapter_count || lib.featured?.chapter_count || 0;
   const noteCount = lib.recalls?.length || 0;
   const visibleBooks = state.filterShelf === 'all'
@@ -518,7 +531,7 @@ function renderShelfView(){
       <button type="button" class="brand" id="brandHomeBtn">${icon('logo')}Folio</button>
       <form class="search ${state.query ? 'filled' : ''}" id="moodForm">
         ${icon('quill')}
-        <input id="moodInput" aria-label="Mood, time or topic" placeholder="Try “20 min, tired, curious about RLHF”" value="${esc(state.query)}" autocomplete="off">
+        <input id="moodInput" aria-label="Mood, time or topic" placeholder="Try “5 min, a story”" value="${esc(state.query)}" autocomplete="off">
         ${state.query
           ? `<button type="button" id="clearMoodBtn" aria-label="Clear request">${icon('x')}</button>`
           : `<button type="submit" id="moodSubmitBtn" aria-label="Find a chapter"><span class="desktop">⌘ K</span><span class="mobile">${icon('arrow')}</span></button>`}
@@ -526,7 +539,7 @@ function renderShelfView(){
       <nav>
         <button type="button" class="current" id="navLibBtn">Library</button>
         <button type="button" id="navNotesBtn">Notes${noteCount ? `<span class="nav-pill">${noteCount}</span>` : ''}</button>
-        ${state.publicMode ? `<button type="button" id="navUploadBtn">Upload PDF</button><input type="file" id="quickUploadInp" class="upload-input" accept="application/pdf,.pdf">` : ''}
+        ${state.publicMode ? `<button type="button" id="navUploadBtn">Add PDFs</button><input type="file" id="quickUploadInp" class="upload-input" accept="application/pdf,.pdf" multiple>` : ''}
         <button type="button" class="icon" id="folderBtn" aria-label="Reading folder" title="Reading folder">${icon('folder')}</button>
       </nav>
     </header>
@@ -537,25 +550,36 @@ function renderShelfView(){
         <div class="wrap">
           <div class="meta">
             <span class="tag">${icon('mark')}${badgeTxt}</span>
-            ${pick.est_min} min <i class="dot"></i> pp. ${pick.start_page}–${pick.end_page}
+            ~${pick.est_min} min <i class="dot"></i> ${(pick.last_read_page || pick.start_page) === pick.end_page ? 'p. ' + pick.end_page : 'pp. ' + (pick.last_read_page || pick.start_page) + '–' + pick.end_page}
           </div>
           <h1 class="${(pick ? cleanChapterTitle(pick.title) : '').length > 36 ? 'long' : ''}">${esc(pick ? cleanChapterTitle(pick.title) : 'Add a folder of PDFs')}</h1>
           <p class="origin">${icon('book')}${esc(pick.book_title)}</p>
+          ${firstLine ? `<p class="hook opening">“${esc(firstLine)}”</p>` : ''}
+          ${!matched && bookObj?.bookmark ? memoryLink(bookObj.bookmark) : ''}
+          ${!matched && !bookObj?.bookmark && lib.recalls.some(n => n.book_id === pick.book_id)
+            ? `<button id="lastNote" class="shelf-memory"><span>“${esc(lib.recalls.find(n => n.book_id === pick.book_id).transcript)}”</span><small>Your last note · See the original page</small></button>` : ''}
+          ${matched ? `<p class="match-reason">${esc(sittingReason(pick))}</p>` : ''}
           ${matched && pick.hook ? `<p class="hook">${esc(pick.hook)}</p>` : ''}
           <div class="actions">
-            <button type="button" class="primary" id="heroReadBtn" data-open-ch="${esc(pick.id)}" data-book="${esc(pick.book_id)}" data-mode="${featMode}" data-resume-pg="${pick.last_read_page || pick.start_page}">${primaryTxt}</button>
+            <button type="button" class="primary" id="heroReadBtn" data-open-ch="${esc(pick.id)}" data-book="${esc(pick.book_id)}" data-mode="${featMode}" data-resume-pg="${matched ? pick.start_page : pick.last_read_page || pick.start_page}">${primaryTxt}</button>
+            ${matched && state.rec.picks.length > 1 ? '<button class="link" id="anotherPick">Another pick</button>' : !matched && bookObj?.next_chapter_id ? '<button class="link" id="heroPlan">Plan a read</button>' : ''}
             <button type="button" class="link" id="heroChaptersBtn" data-open-book="${esc(pick.book_id)}">${chCount ? chCount + ' chapters' : 'Chapters'} ${icon('down')}</button>
           </div>
         </div>
-      </section>` : ''}
-
+      </section>` : `<section class="wrap"><p class="shelf-detail" role="status">${matched || state.view === 'recommend' ? esc(state.rec?.reason || 'No match for this request. Try a longer time or a different topic.') : lib.books.length ? 'You’ve finished every book on this shelf.' : 'Add a folder or upload a PDF to begin.'}</p></section>`}
+    ${savedSitting()}
     <section class="wrap books">
       <div class="row">
-        <h2>Your shelf <small>${visibleBooks.length}</small></h2>
+        <h2>Your shelf</h2>
         <nav class="filters" aria-label="Filter books">
           ${filterBtns.map(f => `<button type="button" class="${state.filterShelf === f.id ? 'current' : ''}" data-filter="${esc(f.id)}" aria-pressed="${state.filterShelf === f.id}">${esc(f.label)}</button>`).join('')}
           <button type="button" class="icon" id="toggleListBtn" aria-label="${state.listView ? 'Grid view' : 'List view'}" title="${state.listView ? 'Grid view' : 'List view'}">${icon(state.listView ? 'grid' : 'list')}</button>
         </nav>
+      </div>
+      <div class="shelf-detail">
+        <span>${lib.books.length} books from ${lib.books.length + lib.filtered.length + lib.duplicates.length} PDFs</span>
+        <button id="auditShelf">See what was filtered</button>
+        ${lib.due.length ? `<button id="dueRead">Recall · ${esc(cleanChapterTitle(lib.due[0].chapter_title))}</button>` : ''}
       </div>
       <div class="grid ${state.listView ? 'list' : ''}">
         ${visibleBooks.map(b => {
@@ -566,6 +590,7 @@ function renderShelfView(){
               <span>
                 <span class="caption">${esc(dm.title)}</span>
                 <span class="author ${dm.isScan ? 'ocr-hint' : ''}">${esc(dm.author)}</span>
+                ${b.completed_chapters ? `<span class="progress-label">${b.next_chapter_id ? b.completed_chapters + ' of ' + b.chapter_count + ' chapters' : 'Finished'}</span>` : ''}
               </span>
             </button>`;
         }).join('')}
@@ -574,25 +599,22 @@ function renderShelfView(){
 }
 
 function wireShelfEvents(){
+  wireSitting();
+  const current = state.lib.books.find(b => b.id === getHeroPick()?.pick.book_id);
+  $('#heroPlan')?.addEventListener('click', () => openPlanner(current));
+  $('#lastNote')?.addEventListener('click', () => openSavedNote(state.lib.recalls.find(n => n.book_id === current.id)));
+  $('#memoryLink')?.addEventListener('click', () => revisit(current.bookmark, current));
+  $('#anotherPick')?.addEventListener('click', () => { state.rec.picks.push(state.rec.picks.shift()); render(); });
+  $('#auditShelf')?.addEventListener('click', openFolderDialog);
+  $('#dueRead')?.addEventListener('click', () => {
+    const due = state.lib.due[0];
+    openChapter(due.book_id, due.chapter_id, due.start_page, true);
+  });
   $('#brandHomeBtn')?.addEventListener('click', goHome);
   $('#navLibBtn')?.addEventListener('click', goHome);
   $('#navNotesBtn')?.addEventListener('click', openNotesDialog);
   $('#navUploadBtn')?.addEventListener('click', () => $('#quickUploadInp')?.click());
-  $('#quickUploadInp')?.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if(!file) return;
-    toast(`Indexing "${file.name}" via Sarvam Prism…`, 12000);
-    const fd = new FormData();
-    fd.append('file', file, file.name);
-    try{
-      const res = await api('/api/upload', { method: 'POST', body: fd });
-      state.lib = res.library;
-      state.view = 'shelf';
-      render();
-      toast(`Added "${res.book.title}" (${res.book.chapters.length} chapters).`);
-      openBookDialog(res.book.id);
-    } catch(err){ toast(err.message); }
-  });
+  $('#quickUploadInp')?.addEventListener('change', uploadSelection);
   $('#folderBtn')?.addEventListener('click', openFolderDialog);
   $('#toggleListBtn')?.addEventListener('click', () => { state.listView = !state.listView; render(); });
   $('#clearMoodBtn')?.addEventListener('click', goHome);
@@ -628,12 +650,15 @@ function wireShelfEvents(){
     b.addEventListener('click', () => {
       const mode = b.dataset.mode || '';
       const resumePg = b.dataset.resumePg ? Number(b.dataset.resumePg) : null;
-      openChapter(b.dataset.book, b.dataset.openCh, resumePg, mode === 'due');
+      openChapter(b.dataset.book, b.dataset.openCh, resumePg, mode === 'due', mode === 'match' ? state.rec.picks[0] : null);
     });
   });
 }
 
 function goHome(){
+  if(state.reader) progressSave.then(() => api('/api/library')).then(lib => {
+    if(state.view === 'shelf' && !state.query && !dialog.open){ state.lib = lib; render(); }
+  }).catch(err => toast(err.message));
   stopRecapAudio();
   state.challenge = null;
   stopRecording(true);
@@ -653,19 +678,22 @@ async function runRecommend(q){
   if(state.loadingRec) return;
   state.loadingRec = true;
   const sb = $('#moodSubmitBtn');
-  if(sb){ sb.disabled = true; }
+  if(sb){ sb.disabled = true; sb.textContent = 'Looking…'; }
   try{
-    state.rec = await api('/api/recommend', {
+    const result = await api('/api/recommend', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ intent: q }),
+      body: JSON.stringify({ intent: q, wpm:localValue('wpm',220) }),
     });
+    if(!$('#moodInput') || state.query.trim() !== q) return;
+    state.rec = result;
     state.view = 'recommend';
     render();
   } catch(err){
     toast(err.message);
   } finally {
     state.loadingRec = false;
+    if(sb?.isConnected){ sb.disabled = false; sb.innerHTML = icon('arrow'); }
   }
 }
 
@@ -689,11 +717,12 @@ async function openBookDialog(bookId){
     const chHtml = book.chapters.map(c => `
       <button type="button" class="choice" data-pick-ch="${esc(c.id)}">
         <span>${esc(cleanChapterTitle(c.title))}</span>
-        <small>${c.est_min} min · pp. ${c.start_page}–${c.end_page}</small>
+        <small>${c.completed_at ? 'Finished · ' : c.last_read_page ? 'Resume p. ' + c.last_read_page + ' · ' : ''}${c.est_min} min · pp. ${c.start_page}–${c.end_page}</small>
       </button>
     `).join('');
-    const ocrBtn = book.needs_ocr && !book.ocr_done
-      ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    const ocrBtn = book.needs_ocr && !book.ocr_done && !state.lib.live_api_configured
+      ? '<p>Set SARVAM_API_KEY to identify this scan. You can still read the original PDF.</p>'
+      : book.needs_ocr && !book.ocr_done ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
            <select id="dlgOcrLang" class="lang-select" aria-label="OCR language">
              ${state.languages.map(l => `<option value="${esc(l.code)}" ${l.code === state.readLang ? 'selected' : ''}>${esc(l.native)}</option>`).join('')}
            </select>
@@ -702,12 +731,17 @@ async function openBookDialog(bookId){
       : `<span class="dialog-sub">${book.pages} pages · ${book.chapters.length} chapters</span>`;
     showDialog(dm.title, `
       <div class="dialog-sub">${esc(book.author || book.shelf_label || '')}</div>
+      ${state.lib.books.find(b => b.id === book.id)?.bookmark ? '<button id="bookMark" class="bookmark link">Revisit saved passage</button>' : ''}
+      ${book.next_chapter_id ? `<button id="planBook" class="link">Plan a read · ~${pacedMinutes(book,book.remaining_minutes)} min left in book ${icon('arrow')}</button>` : '<p>Book finished</p>'}
+      ${book.completed_chapters ? `<div class="chapter-line"><i style="width:${100*book.completed_chapters/book.chapter_count}%"></i></div>` : ''}
       <div style="margin-top:10px">${chHtml}</div>
       <div class="dialog-foot">
         ${ocrBtn}
         <button type="button" class="link" id="dlgHideBtn" style="color:var(--muted)">Not a book</button>
       </div>
     `);
+    $('#bookMark')?.addEventListener('click', () => revisit(state.lib.books.find(b => b.id === book.id).bookmark, book));
+    $('#planBook')?.addEventListener('click', () => openPlanner(book));
     dialog.querySelectorAll('[data-pick-ch]').forEach(b => {
       b.addEventListener('click', () => { dialog.close(); openChapter(book.id, b.dataset.pickCh); });
     });
@@ -761,7 +795,7 @@ function openFolderDialog(){
 
   const localControls = state.publicMode ? '' : `
     <button type="button" class="folder-btn" id="scanMacBtn">
-      <strong>Downloads &amp; Documents on this Mac</strong>
+      <strong>Downloads &amp; Documents on this computer</strong>
       <span>${esc(macDesc)}</span>
     </button>
     <form class="path-form" id="customScanForm">
@@ -770,40 +804,25 @@ function openFolderDialog(){
     </form>`;
 
   showDialog('Reading folder', `
-    <p>Read-only on disk — Folio never moves or renames your PDFs. Live classification sends filenames and brief opening excerpts to Sarvam AI.</p>
+    <p>${state.publicMode ? 'This demo stores uploads temporarily. Use non-sensitive PDFs. Install Folio locally to keep your library.' : 'Folio never moves or renames your PDFs. Live sorting sends filenames and short excerpts to Sarvam.'}</p>
     <button type="button" class="folder-btn" id="uploadPdfBtn">
-      <strong>Upload a PDF</strong>
-      <span>Run live Sarvam Prism triage, chapter recovery, translation &amp; recall on your own PDF (up to 15 MB)</span>
+      <strong>Add PDFs</strong>
+      <span>Select one or more files · 15 MB each. Sarvam receives excerpts for sorting and chapter detection.</span>
     </button>
-    <input type="file" id="uploadPdfInp" class="upload-input" accept="application/pdf,.pdf">
+    <input type="file" id="uploadPdfInp" class="upload-input" accept="application/pdf,.pdf" multiple>
     ${localControls}
     <button type="button" class="folder-btn" id="scanDemoBtn">
       <strong>Curated demo shelf</strong>
-      <span>6 books (incl. 1 zero-text scan), 3 filtered decoys, 1 duplicate</span>
+      <span>7 books (incl. 1 zero-text scan), 3 filtered decoys, 1 duplicate</span>
     </button>
     ${filteredHtml}
     ${dupHtml}
   `);
 
   $('#uploadPdfBtn')?.addEventListener('click', () => $('#uploadPdfInp')?.click());
-  $('#uploadPdfInp')?.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if(!file) return;
-    dialog.close();
-    toast(`Indexing "${file.name}" via Sarvam Prism…`, 12000);
-    const fd = new FormData();
-    fd.append('file', file, file.name);
-    try{
-      const res = await api('/api/upload', { method: 'POST', body: fd });
-      state.lib = res.library;
-      state.view = 'shelf';
-      render();
-      toast(`Added "${res.book.title}" (${res.book.chapters.length} chapters).`);
-      openBookDialog(res.book.id);
-    } catch(err){ toast(err.message); }
-  });
+  $('#uploadPdfInp')?.addEventListener('change', uploadSelection);
   $('#scanMacBtn')?.addEventListener('click', () => runScan({ preset: 'mac_default', clear_existing: true, max_files: 120, min_pages: 15 }));
-  $('#scanDemoBtn')?.addEventListener('click', () => runScan({ preset: 'demo', clear_existing: true, max_files: 30, min_pages: 4 }));
+  $('#scanDemoBtn')?.addEventListener('click', () => runScan({ preset: 'demo', clear_existing: false, max_files: 30, min_pages: 4 }));
   $('#customScanForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const v = ($('#customPathInp')?.value || '').trim();
@@ -842,7 +861,7 @@ async function runScan(payload){
 function openNotesDialog(){
   const recs = state.lib?.recalls || [];
   const body = recs.length
-    ? `<div class="dialog-sub">Saved as Markdown in ${esc((state.lib?.memory_dir || '').replace(/^\/Users\/[^/]+/, '~'))}</div>
+    ? `<div class="dialog-sub">${state.publicMode ? 'Demo notes are temporary. Open a note to download it.' : 'Saved as Markdown in ' + esc((state.lib?.memory_dir || '').replace(/^\/Users\/[^/]+/, '~'))}</div>
        <div style="margin-top:10px">
          ${recs.map((r, i) => `
            <button type="button" class="choice" data-open-note="${i}">
@@ -851,7 +870,7 @@ function openNotesDialog(){
            </button>
          `).join('')}
        </div>`
-    : `<p>After you finish a chapter and explain what stayed with you, your reading notes will appear here.</p>`;
+    : `<p>Close the book and jot down what stayed with you. Your notes will appear here.</p>`;
   showDialog('Reading notes', body);
   dialog.querySelectorAll('[data-open-note]').forEach(b => {
     b.addEventListener('click', () => {
@@ -867,8 +886,10 @@ function makeReaderState(book, chapter, startP, { clean = false, recapOpen = fal
     book,
     chapter,
     page: startP,
+    firstPage: startP,
+    stopPage: chapter.end_page,
     clean,
-    reflowMd: '',
+    cleanPages: {},
     translations: {}, // keyed by `${chapter.id}:${page}:${langCode}`
     translatingKey: '',
     pageBlocks: {}, // keyed by page number -> { blocks, crux_idx }
@@ -888,9 +909,13 @@ async function openSavedNote(rec){
     const book = await api(`/api/books/${rec.book_id}`);
     const ch = book.chapters.find(c => c.id === rec.chapter_id) || book.chapters[0];
     state.reader = makeReaderState(book, ch, ch.start_page, { clean: false, recapOpen: false });
+    state.reader.firstPage = rec.start_page || ch.start_page;
+    state.reader.page = rec.end_page || ch.end_page;
+    state.reader.review = true;
     state.draft = rec.transcript || '';
     state.recallResult = {
       chapter_id: rec.chapter_id,
+      start_page: rec.start_page, end_page: rec.end_page,
       book_id: rec.book_id,
       depth_score: rec.depth_score,
       has_misconception: Boolean(rec.has_misconception),
@@ -910,14 +935,6 @@ async function openSavedNote(rec){
 }
 
 /* ==================== VIEW 2: READER + ILLUSTRATED BILINGUAL / CRUX MARGIN ==================== */
-function persistPageProgress(chapterId, page){
-  fetch(`/api/chapters/${encodeURIComponent(chapterId)}/progress`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ page }),
-  }).catch(() => {});
-}
-
 function stopRecapAudio(){
   if(state.recapAudio){
     state.recapAudio.pause();
@@ -946,36 +963,45 @@ function translationCacheKey(chapterId, page, langCode){
   return `${chapterId}:${page}:${langCode}`;
 }
 
-async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = false){
+async function openChapter(bookId, chapterId, jumpPage = null, startInRecall = false, sitting = null, source = null){
   stopRecapAudio();
   try{
     const book = await api(`/api/books/${bookId}`);
     const ch = book.chapters.find(c => c.id === chapterId) || book.chapters[0];
     if(!ch) throw new Error('No readable chapter found.');
-    const savedPg = Number(ch.last_read_page || 0);
+    const savedPg = ch.completed_at ? 0 : Number(ch.last_read_page || 0);
     const desired = jumpPage || (savedPg >= ch.start_page && savedPg <= ch.end_page ? savedPg : ch.start_page);
     const startP = Math.max(ch.start_page, Math.min(ch.end_page, desired));
     const isMobile = matchMedia('(max-width:680px)').matches;
-    const hasPrior = ch.idx > 1;
+    const hasPrior = ch.idx > 1 || startP > ch.start_page;
     state.reader = makeReaderState(book, ch, startP, {
-      clean: isMobile && !book.needs_ocr,
-      recapOpen: hasPrior,
+      clean: !source && localValue('clean', isMobile && !book.needs_ocr),
+      recapOpen: hasPrior && !source,
     });
     state.draft = ''; state.started = 0; state.elapsed = 0;
     state.challenge = null;
     state.inputMode = 'text';
+    state.reader.stopPage = sitting?.end_page || ch.end_page;
+    state.reader.source = source;
+    state.reader.review = startInRecall;
     if(startInRecall){
+      const due = state.lib.due.find(d => d.chapter_id === ch.id);
+      state.reader.firstPage = due?.start_page || ch.start_page;
+      state.reader.page = due?.end_page || ch.end_page;
       state.reader.clean = false;
       state.reader.recapOpen = false;
-      if(await startChallenge()) return;
+      if(book.shelf !== 'fiction_narrative' && state.lib.live_api_configured && await startChallenge()) return;
     }
     state.view = startInRecall ? 'recall_input' : 'reader';
-    if(!startInRecall) persistPageProgress(ch.id, startP);
+    if(!startInRecall && !source && !ch.completed_at){
+      if(localValue('plan', null)?.bookId === book.id) keepLocal('plan', null);
+      persistPageProgress(ch.id, startP);
+    }
     render();
     scrollTo(0, 0);
     if(!startInRecall){
       fetchPageBlocks(startP);
-      if(hasPrior) fetchRecap();
+      if(hasPrior && !source) fetchRecap();
       if(state.reader.clean){
         fetchReflow();
         if(state.readLang !== 'en-IN') fetchPageTranslation(startP, state.readLang);
@@ -989,12 +1015,16 @@ function changeReaderPage(newPage){
   if(!r) return;
   const clamped = Math.max(r.chapter.start_page, Math.min(r.chapter.end_page, newPage));
   if(clamped === r.page) return;
+  countPage(r);
   closeUnfoldedMargin();
   r.page = clamped;
-  persistPageProgress(r.chapter.id, r.page);
+  r.firstPage = Math.min(r.firstPage, clamped);
+  if(clamped > r.stopPage) r.stopPage = r.chapter.end_page;
+  if(!r.source && !r.chapter.completed_at && !r.review) persistPageProgress(r.chapter.id, r.page);
   render();
   scrollTo(0, 0);
   fetchPageBlocks(r.page);
+  if(r.clean) fetchReflow();
   if(r.clean && state.readLang !== 'en-IN'){
     fetchPageTranslation(r.page, state.readLang);
   }
@@ -1006,6 +1036,7 @@ async function fetchPageBlocks(pageNum){
   try{
     const res = await api(`/api/chapters/${encodeURIComponent(r.chapter.id)}/blocks?page=${pageNum}`);
     r.pageBlocks[pageNum] = res;
+    if(r.page === pageNum && r.clean) measurePage(r, res.blocks.map(b=>b.text));
     if(state.view === 'reader' && state.reader === r && r.page === pageNum) render();
   } catch(_){
     r.pageBlocks[pageNum] = { blocks: [], crux_idx: null };
@@ -1027,6 +1058,7 @@ async function fetchPageTranslation(pageNum, langCode){
     });
     r.translations[tKey] = res.translated_text;
   } catch(err){
+    if(state.reader === r && r.page === pageNum && state.readLang === langCode) state.readLang = 'en-IN';
     toast(err.message);
   } finally {
     if(r.translatingKey === tKey) r.translatingKey = '';
@@ -1146,44 +1178,28 @@ async function fetchRecap(){
   const r = state.reader;
   if(!r || r.recapData) return;
   try{
-    r.recapData = await api(`/api/chapters/${r.chapter.id}/recap`, { method: 'POST' });
+    r.recapData = await api(`/api/chapters/${r.chapter.id}/recap?page=${r.firstPage}`, { method: 'POST' });
     if(state.view === 'reader' && state.reader === r) render();
   } catch(err){ toast(err.message); }
 }
 
 async function fetchReflow(){
   const r = state.reader;
-  if(!r || r.reflowMd) return;
+  const page = r?.page;
+  if(!r || page in r.cleanPages) return;
+  r.cleanPages[page] = null;
   try{
-    const res = await api(`/api/chapters/${r.chapter.id}/reflow`, { method: 'POST' });
-    r.reflowMd = res.markdown;
-    if(state.view === 'reader' && state.reader === r) render();
+    const res = await api(`/api/chapters/${r.chapter.id}/text?page=${page}`);
+    r.cleanPages[page] = res.text.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+    if(state.view === 'reader' && state.reader === r && r.page === page) render();
   } catch(err){
-    toast(err.message);
-    if(state.reader === r){ r.clean = false; render(); }
-  }
-}
-
-function extractCleanPageParagraphs(reflowMd, pageNum){
-  if(!reflowMd) return [];
-  const parts = reflowMd.split(/^###\s+Page\s+(\d+)\s*$/m);
-  let raw = reflowMd;
-  if(parts.length >= 3){
-    raw = '';
-    for(let i = 1; i < parts.length - 1; i += 2){
-      if(Number(parts[i]) === pageNum){ raw = parts[i + 1]; break; }
+    delete r.cleanPages[page];
+    if(state.view === 'reader' && state.reader === r && r.page === page){
+      toast(err.message);
+      r.clean = false;
+      render();
     }
   }
-  return raw
-    .split(/\n{2,}/)
-    .map(p => p.replace(/\s+/g, ' ').trim())
-    .filter((p, idx, arr) => {
-      if(!p) return false;
-      const letters = (p.match(/[A-Za-z]/g) || []).length;
-      if(idx === 0 && p.length <= 96 && letters >= 3 && p === p.toUpperCase()) return false;
-      if(idx === arr.length - 1 && /^(?:page\s*)?[\divxlcdm]+$/i.test(p)) return false;
-      return true;
-    });
 }
 
 function renderReaderView(){
@@ -1216,9 +1232,10 @@ function renderReaderView(){
     <select id="langSel" class="lang-select" aria-label="Reading language">${langOpts}</select>
     <button type="button" id="toggleCleanBtn" aria-label="Toggle clean text">
       <span class="desktop">${r.clean ? 'Original PDF' : 'Clean text'}</span>
-      <span class="mobile">${r.clean ? 'PDF' : 'Aa'}</span>
+      <span class="mobile">${r.clean ? 'PDF' : 'Text'}</span>
     </button>
-    <button type="button" class="primary" id="openRecallBtn">Recall ${icon('arrow')}</button>`;
+    <button id="appearance" aria-label="Reading settings">Aa</button>
+    <button type="button" class="link" id="openRecallBtn">Recall</button>`;
 
   const u = r.unfolded;
   // Rule 12: show crisp technical-term-preserving translation in Indian-language mode (zero duplicate wall), or 2-sentence gloss in English mode
@@ -1231,11 +1248,15 @@ function renderReaderView(){
          ${u.anchor_terms?.length ? `<div class="unfold-terms">${u.anchor_terms.map(esc).join(' &middot; ')}</div>` : ''}`
       : '';
 
+  const mark = state.lib.books.find(b => b.id === r.book.id)?.bookmark;
+  const pinned = mark?.page === r.page && mark?.block_idx === r.selectedBlockIdx;
+  const bookmarkButton = r.pageBlocks[r.page]?.blocks[r.selectedBlockIdx] ?
+    `<button class="bookmark link" data-bookmark>${icon('mark')}${pinned ? 'Remove bookmark' : 'Keep this passage'}</button>` : '';
   const recapAside = isUnfoldActive
     ? `<aside class="recap unfold-aside" aria-live="polite">
         <div class="spot">${artHtml}</div>
         <h2>${esc(unfoldHeading)}</h2>
-        ${unfoldInnerHtml}
+        ${unfoldInnerHtml}${bookmarkButton}
         <div class="recap-foot">
           ${u ? `<button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenUnfoldBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button>` : ''}
           <button type="button" class="link" id="closeUnfoldBtn">Return to text ${icon('x')}</button>
@@ -1266,7 +1287,7 @@ function renderReaderView(){
         <h3>${esc(unfoldHeading)}</h3>
         <button type="button" class="link" id="closeUnfoldMobBtn">Close ${icon('x')}</button>
       </div>
-      ${unfoldInnerHtml}
+      ${unfoldInnerHtml}${bookmarkButton}
       ${u ? `<div class="recap-foot" style="margin-top:12px"><button type="button" class="link ${state.recapSpeaking ? 'speak-active' : ''}" id="listenUnfoldMobBtn">${icon('speaker')}${state.recapSpeaking ? 'Stop' : 'Listen'}</button></div>` : ''}
     </section>` : '';
 
@@ -1280,12 +1301,10 @@ function renderReaderView(){
     } else {
       const displayParas = isTranslated
         ? (r.translations[tKey] || '').split(/\n{2,}/).map(s => s.trim()).filter(Boolean)
-        : (pageBlocks.length
-            ? extractCleanPageParagraphs(r.reflowMd, r.page)
-            : extractCleanPageParagraphs(r.reflowMd, r.page));
+        : (r.cleanPages[r.page] || []);
       const fallbackParas = displayParas.length ? displayParas : pageBlocks.map(b => b.text);
       if(!fallbackParas.length){
-        pageBody = `<article class="prose"><p style="color:var(--muted)">${r.reflowMd ? 'No reflowed text on this page.' : 'Preparing clean text…'}</p></article>`;
+        pageBody = `<article class="prose"><p style="color:var(--muted)">${r.cleanPages[r.page] ? 'No text on this page. Switch to the PDF to see the original.' : 'Preparing clean text…'}</p></article>`;
       } else {
         let bodyIdx = 0;
         const parasHtml = fallbackParas.map((p) => {
@@ -1293,7 +1312,8 @@ function renderReaderView(){
           if(isShortHeading){
             return `<h3 class="prose-heading">${esc(p)}</h3>`;
           }
-          const bIdx = bodyIdx++;
+          const bIdx = isTranslated ? bodyIdx++ : pageBlocks.findIndex(b => b.text === p);
+          if(bIdx < 0 || !pageBlocks[bIdx]) return `<p class="prose-para-static">${esc(p)}</p>`;
           const srcText = pageBlocks[bIdx]?.text || p;
           const isCrux = Boolean(pageBlocks[bIdx]?.is_crux);
           const isActive = r.selectedBlockIdx === bIdx;
@@ -1303,7 +1323,7 @@ function renderReaderView(){
       }
     }
   } else {
-    const activeBlk = pageBlocks.find(b => b.idx === r.selectedBlockIdx);
+    const activeBlk = pageBlocks.find(b => b.idx === (r.selectedBlockIdx ?? (r.source?.page === r.page ? r.source.block_idx : null)));
     const hlHtml = activeBlk
       ? `<i class="highlight reader-hl" style="left:${Math.max(0, activeBlk.x - 0.35)}%;top:${Math.max(0, activeBlk.y - 0.25)}%;width:${Math.min(100, activeBlk.w + 0.7)}%;height:${activeBlk.h + 0.5}%"></i>`
       : '';
@@ -1321,12 +1341,14 @@ function renderReaderView(){
       </div>`;
   }
 
-  const bottomAction = r.page < ch.end_page
-    ? `<button type="button" class="primary" id="bottomNextBtn">Next page ${icon('arrow')}</button>`
-    : `<button type="button" class="primary" id="bottomRecallBtn">Recall from memory ${icon('arrow')}</button>`;
+  const bottomAction = r.source
+    ? '<button class="primary" id="backFromSource">Back to library</button>'
+    : r.page < r.stopPage
+      ? `<button type="button" class="primary" id="bottomNextBtn">Next page ${icon('arrow')}</button>`
+      : `<button type="button" class="primary" id="finishReading">${r.page === ch.end_page ? 'Finish chapter' : 'Finish for now'} ${icon('arrow')}</button>`;
 
   return `
-    <div class="shell">
+    <div class="shell" data-theme="${esc(localValue('theme','paper'))}" style="--size:${Number(localValue('size',20))}px;--leading:${Number(localValue('leading',1.65))}">
       <header class="tool">
         <div class="path"><button type="button" class="link" id="readerBackBtn" aria-label="Back to library">${icon('back')}<span class="desktop">Library</span></button></div>
         ${pager}
@@ -1335,6 +1357,7 @@ function renderReaderView(){
       <main class="reading ${showLeftMargin ? '' : 'solo'}">
         ${recapAside}
         <div>
+          <div class="reader-caption"><strong>${esc(cleanChapterTitle(ch.title))}</strong><span>${r.source ? 'Bookmark' : r.stopPage < ch.end_page ? 'Pause after p. ' + r.stopPage : 'Chapter ' + ch.idx + ' of ' + r.book.chapters.length}</span></div>
           ${pageBody}
           ${mobileUnfoldCard}
           <div class="row bottom">
@@ -1349,6 +1372,18 @@ function renderReaderView(){
 function wireReaderEvents(){
   const r = state.reader;
   if(!r) return;
+  $('#appearance').onclick = showAppearance;
+  $('#backFromSource')?.addEventListener('click', goHome);
+  $('#finishReading')?.addEventListener('click', () => finishReading(r));
+  document.querySelectorAll('[data-bookmark]').forEach(btn => btn.onclick = async () => {
+    const mark = state.lib.books.find(b => b.id === r.book.id)?.bookmark;
+    const pinned = mark?.page === r.page && mark?.block_idx === r.selectedBlockIdx;
+    try{
+      await saveBookmark(r.chapter.id, r.page, pinned ? null : r.selectedBlockIdx);
+      if(state.reader === r && state.view === 'reader') render();
+      toast(pinned ? 'Bookmark removed.' : 'Passage saved with this book.');
+    } catch(err){ toast(err.message); }
+  });
   $('#readerBackBtn')?.addEventListener('click', goHome);
   $('#prevPgBtn')?.addEventListener('click', () => { if(r.page > r.chapter.start_page) changeReaderPage(r.page - 1); });
   $('#nextPgBtn')?.addEventListener('click', () => { if(r.page < r.chapter.end_page) changeReaderPage(r.page + 1); });
@@ -1404,6 +1439,7 @@ function wireReaderEvents(){
   $('#toggleCleanBtn')?.addEventListener('click', () => {
     r.clean = !r.clean;
     render();
+    keepLocal('clean', r.clean);
     if(r.clean){
       fetchReflow();
       if(state.readLang !== 'en-IN') fetchPageTranslation(r.page, state.readLang);
@@ -1455,6 +1491,7 @@ function returnToReader(){
   render();
   if(state.reader){
     fetchPageBlocks(state.reader.page);
+    if(state.reader.clean) fetchReflow();
     if(state.reader.clean && state.readLang !== 'en-IN'){
       fetchPageTranslation(state.reader.page, state.readLang);
     }
@@ -1497,15 +1534,17 @@ function renderRecallInputView(){
           <span class="cover"><img alt="" src="${r.book.cover_url}"></span>
           <div>
             <strong>${task ? 'The Second Thought' : esc(cleanChapterTitle(ch.title))}</strong>
-            <small>Chapter ${ch.idx || 1} · pp. ${ch.start_page}–${ch.end_page}</small>
+            <small>Chapter ${ch.idx || 1} · ${r.firstPage === r.page ? 'p. ' + r.page : 'pp. ' + r.firstPage + '–' + r.page}</small>
           </div>
-          <div class="row time">${icon('clock')}<span id="clockTime">${timeTxt}</span></div>
+          ${!task && !r.review && r.firstPage > ch.start_page
+            ? `<label class="recall-range"><input id="wholeSoFar" type="checkbox"> Include pp. ${ch.start_page}–${r.firstPage - 1}</label>`
+            : r.book.shelf === 'fiction_narrative' ? '' : `<div class="row time">${icon('clock')}<span id="clockTime">${timeTxt}</span></div>`}
         </div>
         ${task ? `
           <p class="before">Before · “${esc(task.prior_note_summary)}”</p>
           <p class="situation">${esc(task.scenario)}</p>
           <h1>${esc(task.question)}</h1>` : '<h1>What stayed with you?</h1>'}
-        <textarea id="recallText" class="ruled" placeholder="${task ? 'Explain your choice in a sentence…' : 'Try explaining it to a friend, from memory…'}" aria-label="${task ? 'Your answer' : 'Your recall'}">${esc(state.draft)}</textarea>
+        <textarea id="recallText" class="ruled" placeholder="${task ? 'Explain your choice in a sentence…' : r.book.shelf === 'fiction_narrative' ? 'A scene, a line, a choice someone made…' : 'Try explaining it to a friend, from memory…'}" aria-label="${task ? 'Your answer' : 'Your recall'}">${esc(state.draft)}</textarea>
         <div class="actions">
           ${task && state.lib.live_api_configured !== false ? `<button type="button" class="link" id="listenRecapBtn">${icon('speaker')}Listen</button>` : ''}
           <button type="button" class="link ${state.recording ? 'speak-active' : ''}" id="speakBtn">${icon('mic')}<span id="speakLbl">${state.recording ? 'Stop recording' : 'Speak'}</span></button>
@@ -1599,7 +1638,7 @@ async function submitRecall(){
     const res = await api(task ? '/api/recall/verify' : '/api/recall', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chapter_id: reader.chapter.id, transcript: txt, input_mode: state.inputMode, challenge: task }),
+      body: JSON.stringify({ chapter_id: reader.chapter.id, transcript: txt, input_mode: state.inputMode, challenge: task, start_page:$('#wholeSoFar')?.checked ? reader.chapter.start_page : reader.firstPage, end_page:reader.page }),
     });
     if(state.reader !== reader || state.view !== 'recall_input') return;
     state.lib = { ...state.lib, ...res.library };
@@ -1669,7 +1708,7 @@ function renderRecallReviewView(){
   const echo = res.echo || null;
   if(state.gapIdx >= missed.length) state.gapIdx = 0;
   if(state.evidenceSource === 'echo' && !echo) state.evidenceSource = 'missed';
-  const headline = res.headline || 'You held onto the chapter’s core idea.';
+  const headline = res.headline || 'Your reading note';
   const transfer = 'passed' in res;
   const headingSub = missed.length === 1 ? 'One detail to revisit' : missed.length > 1 ? 'Two details to revisit' : 'Nothing major missed';
 
@@ -1710,7 +1749,7 @@ function renderRecallReviewView(){
               <span>${esc(m.point || '')}</span>
             </button>
           `).join('')}` : ''}
-        ${missed.length ? `<button type="button" class="link" id="challengeBtn">Test with a new situation ${icon('arrow')}</button>` : ''}
+        ${missed.length && r.book.shelf !== 'fiction_narrative' && state.lib.live_api_configured ? `<button type="button" class="link" id="challengeBtn">Test with a new situation ${icon('arrow')}</button>` : ''}
         ${echo ? `
           <div class="shelf-echo-sec">
             <h2>Across your shelf</h2>
@@ -1811,7 +1850,7 @@ function downloadMarkdownNote(){
   const lines = [
     `# ${cleanChapterTitle(ch.title)}`,
     '',
-    `${r.book.title} · pp. ${ch.start_page}–${ch.end_page}`,
+    `${r.book.title} · pp. ${res.start_page ?? ch.start_page}–${res.end_page ?? ch.end_page}`,
     '',
     ...('passed' in res ? [res.passed ? '### Verified Transfer' : '### The Second Thought', '', `> ${res.prior_transcript}`, '', res.verdict_note, ''] : []),
     `> ${state.draft}`,
@@ -1843,7 +1882,7 @@ document.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if(state.view === 'reader' && state.reader){
+  if(state.view === 'reader' && state.reader && !e.target.matches('select,input,textarea')){
     const r = state.reader;
     if(e.key === 'ArrowRight' && r.page < r.chapter.end_page){ changeReaderPage(r.page + 1); }
     else if(e.key === 'ArrowLeft' && r.page > r.chapter.start_page){ changeReaderPage(r.page - 1); }
@@ -1852,8 +1891,13 @@ document.addEventListener('keydown', (e) => {
 
 async function init(){
   try{
-    const [h, lib] = await Promise.all([api('/api/health'), api('/api/library')]);
-    state.lib = lib;
+    // Establish the session cookie before requesting a visitor’s shelf.
+    const h = await api('/api/health');
+    const lib = await api('/api/library');
+    state.lib = await restoreSamples(lib).catch(() => {
+      toast('Couldn’t restore your last reading position.');
+      return lib;
+    });
     state.macFolders = h.default_mac_folders || [];
     state.publicMode = Boolean(h.public_mode);
     if(Array.isArray(h.languages) && h.languages.length) state.languages = h.languages;

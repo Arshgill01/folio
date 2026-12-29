@@ -1,0 +1,448 @@
+{
+  "documents": [
+    {
+      "id": "eloquent_js",
+      "filename": "Eloquent_JavaScript.pdf",
+      "source_url": "https://eloquentjavascript.net/Eloquent_JavaScript.pdf",
+      "sha256": "766bc412d270dc3494667b8f96446dd415b4eaabdebffc33d404421f34deb163",
+      "expected_is_book": true,
+      "expected_shelf": "cs_ml"
+    },
+    {
+      "id": "ods_python",
+      "filename": "ods-python.pdf",
+      "source_url": "https://opendatastructures.org/ods-python.pdf",
+      "sha256": "2bdd7e8129fff83daf04cd594fce5236d72b1d8b8c72832fde22ea762a7e014f",
+      "expected_is_book": true,
+      "expected_shelf": "cs_ml"
+    },
+    {
+      "id": "eisenstein_nlp",
+      "filename": "eisenstein-nlp-notes.pdf",
+      "source_url": "https://raw.githubusercontent.com/jacobeisenstein/gt-nlp-class/master/notes/eisenstein-nlp-notes.pdf",
+      "sha256": "62cebf5fa920422bcec87b923e171a01f072fc3048631d5b2d15e78ec11c592d",
+      "expected_is_book": true,
+      "expected_shelf": "cs_ml"
+    },
+    {
+      "id": "prob_dartmouth",
+      "filename": "prob.pdf",
+      "source_url": "https://math.dartmouth.edu/~prob/prob/prob.pdf",
+      "sha256": "763eab9894983ddfd6cd7f84685548d1515a9326a2d9fd015474534460551a5e",
+      "expected_is_book": true,
+      "expected_shelf": "math_eng"
+    },
+    {
+      "id": "dmoi_levin",
+      "filename": "dmoi3-tablet.pdf",
+      "source_url": "https://discrete.openmathbooks.org/pdfs/dmoi3-tablet.pdf",
+      "sha256": "9baf67f2ec90cf5020430bc502aa5aacad1cf482df47b1bb7495c02d3c9bf99e",
+      "expected_is_book": true,
+      "expected_shelf": "math_eng"
+    },
+    {
+      "id": "diffyqs_lebl",
+      "filename": "diffyqs.pdf",
+      "source_url": "https://www.jirka.org/diffyqs/diffyqs.pdf",
+      "sha256": "1641e6219105402578b688d92a93cf202354c49f11135bc9a5180382fa2add7e",
+      "expected_is_book": true,
+      "expected_shelf": "math_eng"
+    },
+    {
+      "id": "msu_basic_hindi",
+      "filename": "Basic-Hindi.pdf",
+      "source_url": "https://openbooks.lib.msu.edu/basichindi/open/download?type=print_pdf",
+      "sha256": "40bf2a67751c58b57b95a5a905f86140d680c4153052d870b063d5d97ab82137",
+      "expected_is_book": true,
+      "expected_shelf": "languages"
+    },
+    {
+      "id": "msu_basic_urdu",
+      "filename": "Basic-Urdu.pdf",
+      "source_url": "https://openbooks.lib.msu.edu/urdu/open/download?type=print_pdf",
+      "sha256": "23940affcc7635090f745d2b3b8023ec664c73fcd74bc2d5cb2b3cfee506c805",
+      "expected_is_book": true,
+      "expected_shelf": "languages"
+    },
+    {
+      "id": "wisc_reading_german",
+      "filename": "Reading-German.pdf",
+      "source_url": "https://wisc.pb.unizin.org/readinggerman/open/download?type=pdf",
+      "sha256": "4c0528f5d6e15df6df3b057a0bb81a925d913ca4cf8142dc42e7d8c47c5bdc37",
+      "expected_is_book": true,
+      "expected_shelf": "languages"
+    },
+    {
+      "id": "tagore_gitanjali",
+      "filename": "gitanjalisongoff00tago_bw.pdf",
+      "source_url": "https://archive.org/download/gitanjalisongoff00tago/gitanjalisongoff00tago_bw.pdf",
+      "sha256": "56c0b9bdacc67b34c158eb7e5a3565707ea035629a66f09ef0584bbeb80d1170",
+      "expected_is_book": true,
+      "expected_shelf": "fiction_narrative"
+    },
+    {
+      "id": "tagore_home_world",
+      "filename": "The-Home-And-The-World.pdf",
+      "source_url": "https://archive.org/download/in.ernet.dli.2015.36984/2015.36984.The-Home-And-The-World_text.pdf",
+      "sha256": "a03cf0822b5cd7776f9f86e5bd91fdf4019d70c2e89b61d602bfe18bf5ad35c9",
+      "expected_is_book": true,
+      "expected_shelf": "fiction_narrative"
+    },
+    {
+      "id": "folger_macbeth",
+      "filename": "macbeth_PDF_FolgerShakespeare.pdf",
+      "source_url": "https://folger-main-site-assets.s3.amazonaws.com/uploads/2022/11/macbeth_PDF_FolgerShakespeare.pdf",
+      "sha256": "2e3449815b4d1777eb9cb6ad86a78090b784438bd44a68d6bc651e7a5fa327c6",
+      "expected_is_book": true,
+      "expected_shelf": "fiction_narrative"
+    },
+    {
+      "id": "folger_hamlet",
+      "filename": "hamlet_PDF_FolgerShakespeare.pdf",
+      "source_url": "https://folger-main-site-assets.s3.amazonaws.com/uploads/2022/11/hamlet_PDF_FolgerShakespeare.pdf",
+      "sha256": "43e32eb7fe9aa721b97ca3b257d440ab6f4d1035c52931af63616637f385efa2",
+      "expected_is_book": true,
+      "expected_shelf": "fiction_narrative"
+    },
+    {
+      "id": "vivekananda_raja_yoga",
+      "filename": "Raja_Yoga.pdf",
+      "source_url": "https://archive.org/download/raja-yoga_202105/Raja%20Yoga_text.pdf",
+      "sha256": "67f1a1a15aef66b0306791dc6b2d92c5af00cae08a323e20029ea435497c414e",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "vivekananda_karma_yoga",
+      "filename": "Karma-Yoga-Vivekananda.pdf",
+      "source_url": "https://archive.org/download/in.ernet.dli.2015.195766/2015.195766.Karma-Yoga--Ed-2_text.pdf",
+      "sha256": "c105d070b4f6351bdf95e1dfb5f78e26bcdd77936fcc1b5ed706ea2ebd514d71",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "rebus_phil_mind",
+      "filename": "Introduction-to-Philosophy-Philosophy-of-Mind.pdf",
+      "source_url": "https://press.rebus.community/intro-to-phil-of-mind/open/download?type=pdf",
+      "sha256": "6160c11d7f12e829c3f41680567e1796d639a59e9d3538a06faace596bc407a5",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "rebus_epistemology",
+      "filename": "Introduction-to-Philosophy-Epistemology.pdf",
+      "source_url": "https://press.rebus.community/intro-to-phil-epistemology/open/download?type=pdf",
+      "sha256": "b214af907f591b37878fe74e2c71245eaf7ff56bcfd00e976bc76f17946d09e1",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "rebus_logic",
+      "filename": "Introduction-to-Philosophy-Logic.pdf",
+      "source_url": "https://press.rebus.community/intro-to-phil-logic/open/download?type=pdf",
+      "sha256": "e28dd5b0e2c46a05972a62135d25c3019b4222e6819268a31673fb69f7077dea",
+      "expected_is_book": true,
+      "expected_shelf": "philosophy_mind"
+    },
+    {
+      "id": "tacl_samanantar",
+      "filename": "2022.tacl-1.9.pdf",
+      "source_url": "https://aclanthology.org/2022.tacl-1.9.pdf",
+      "sha256": "9af8b671f14a3c5ea3866a8248e3cc4d9e430f780ed988ae0769ef3bb65f9252",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "acl_metaadapt",
+      "filename": "2023.acl-long.286.pdf",
+      "source_url": "https://aclanthology.org/2023.acl-long.286.pdf",
+      "sha256": "d78ffa086672346403a269d773ad6112e5d73f9c9f0a27edcacb7348e5803313",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "naacl_knowla",
+      "filename": "2024.naacl-long.396.pdf",
+      "source_url": "https://aclanthology.org/2024.naacl-long.396.pdf",
+      "sha256": "59c98fecabbfe55311bf18913ded732c36316720ce2f13c7b712801fd587f50d",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "jmlr_t5",
+      "filename": "20-074.pdf",
+      "source_url": "https://www.jmlr.org/papers/volume21/20-074/20-074.pdf",
+      "sha256": "66cf9f77e46691853703eb6982dea337a53361d509fb99be719b5410c5467e41",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "jmlr_dropout",
+      "filename": "srivastava14a.pdf",
+      "source_url": "https://jmlr.org/papers/volume15/srivastava14a/srivastava14a.pdf",
+      "sha256": "9c196ccbe6c6a595a1adba6cd030d35f7c2e548bbf5e7f1278b0109d8dd9ebaa",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "pmlr_clip",
+      "filename": "radford21a.pdf",
+      "source_url": "https://proceedings.mlr.press/v139/radford21a/radford21a.pdf",
+      "sha256": "2a4952960f350e50a3a4a847371b80b8aaa09ba82d1c2a8f6b30450e392a1fe4",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "pmlr_hessian",
+      "filename": "singh23a.pdf",
+      "source_url": "https://proceedings.mlr.press/v202/singh23a/singh23a.pdf",
+      "sha256": "4e3c75d79fe5bca494b4e176a56ea62fe79e3cead9393c6af2e784891403ef54",
+      "expected_is_book": false,
+      "expected_shelf": "academic_paper"
+    },
+    {
+      "id": "niti_ai_india",
+      "filename": "National-Strategy-for-Artificial-Intelligence.pdf",
+      "source_url": "https://www.niti.gov.in/sites/default/files/2023-03/National-Strategy-for-Artificial-Intelligence.pdf",
+      "sha256": "da5404dbb584c8956aae707dfcfe324dc1df11a179bc8288af0e898f4e37dcc5",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "niti_health_india",
+      "filename": "HealthInsurance-forIndiasMissingMiddle_28-10-2021.pdf",
+      "source_url": "https://www.niti.gov.in/sites/default/files/2021-10/HealthInsurance-forIndiasMissingMiddle_28-10-2021.pdf",
+      "sha256": "e9aa3407fe96bb60402cf08623b664aed08daa482c485543f23cce86cb276dc1",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "nist_800_63b",
+      "filename": "NIST.SP.800-63b.pdf",
+      "source_url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63b.pdf",
+      "sha256": "ccfce7510a1267933f912d023306c6e7d485f21be63d271108b61aad6139127e",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "bh_2023",
+      "filename": "2023ltr.pdf",
+      "source_url": "https://www.berkshirehathaway.com/letters/2023ltr.pdf",
+      "sha256": "829169be21f4ce05202720fe5645cc1b9a5b1ae20bf5e6ebaff987349766eafd",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "rpi_pico",
+      "filename": "pico-datasheet.pdf",
+      "source_url": "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf",
+      "sha256": "bc6c12c43cba947c61e76331fc6c0a9f979545ff50699b8934adcbc39d4410eb",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "esp32_ds",
+      "filename": "esp32_datasheet_en.pdf",
+      "source_url": "https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf",
+      "sha256": "a7917e6b47528c9dcab06837a49d452e582751335797db879f1cf2d17cd29adf",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "berkeley_cs188_lec01",
+      "filename": "cs188-fa24-lec01.pdf",
+      "source_url": "https://inst.eecs.berkeley.edu/~cs188/archive/fa24/assets/lectures/cs188-fa24-lec01.pdf",
+      "sha256": "440ac5c42b9a0f4d57f6d45a06f02d69da23a87cb8a1ea1ddb9be23db784cb9e",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    },
+    {
+      "id": "berkeley_cs188_lec02",
+      "filename": "cs188-fa24-lec02.pdf",
+      "source_url": "https://inst.eecs.berkeley.edu/~cs188/archive/fa24/assets/lectures/cs188-fa24-lec02.pdf",
+      "sha256": "0c101fa87e86674246434cab948e901eb6911c6732c9f364d47f20ceb7c91eaf",
+      "expected_is_book": false,
+      "expected_shelf": "nonbook_noise"
+    }
+  ],
+  "staged_duplicates": [
+    {
+      "source_doc_id": "eloquent_js",
+      "duplicate_filename": "Eloquent_JavaScript (1).pdf",
+      "notes": "Browser-style exact duplicate of a CS programming textbook"
+    },
+    {
+      "source_doc_id": "tagore_home_world",
+      "duplicate_filename": "The-Home-And-The-World_copy.pdf",
+      "notes": "Exact duplicate of an Indian novel"
+    },
+    {
+      "source_doc_id": "niti_ai_india",
+      "duplicate_filename": "National-Strategy-for-Artificial-Intelligence (1).pdf",
+      "notes": "Exact duplicate of a long Indian government policy report confounder"
+    }
+  ],
+  "topic_queries": [
+    {
+      "id": "q01_javascript_programming",
+      "intent": "I want to learn JavaScript programming, closures, asynchronous code, and web browser DOM",
+      "relevant_doc_ids": [
+        "eloquent_js"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests CS programming book retrieval."
+    },
+    {
+      "id": "q02_data_structures_trees",
+      "intent": "Computer science textbook chapters on hash tables, binary search trees, heaps, and skip lists",
+      "relevant_doc_ids": [
+        "ods_python"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests data structures book with cryptic filename ods-python.pdf and checks against CS188 search slide leak."
+    },
+    {
+      "id": "q03_nlp_textbook_transformers",
+      "intent": "Deep textbook chapter on natural language processing, syntax parsing, sequence labeling, and language models",
+      "relevant_doc_ids": [
+        "eisenstein_nlp"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests NLP textbook retrieval while resisting TACL/ACL/NAACL/JMLR NLP research paper leakage."
+    },
+    {
+      "id": "q04_probability_markov",
+      "intent": "University math textbook on probability distributions, conditional probability, random variables, and Markov chains",
+      "relevant_doc_ids": [
+        "prob_dartmouth"
+      ],
+      "secondary_doc_ids": [
+        "dmoi_levin"
+      ],
+      "max_minutes": null,
+      "notes": "Tests probability math textbook with cryptic filename prob.pdf."
+    },
+    {
+      "id": "q05_discrete_math_graphs",
+      "intent": "Discrete mathematics chapters on combinatorics, graph theory, recurrence relations, and counting",
+      "relevant_doc_ids": [
+        "dmoi_levin"
+      ],
+      "secondary_doc_ids": [
+        "ods_python"
+      ],
+      "max_minutes": null,
+      "notes": "Tests discrete math textbook with cryptic filename dmoi3-tablet.pdf."
+    },
+    {
+      "id": "q06_differential_equations",
+      "intent": "Engineering mathematics on ordinary differential equations, Laplace transforms, and boundary value problems",
+      "relevant_doc_ids": [
+        "diffyqs_lebl"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests engineering math textbook retrieval and resists hardware datasheet leakage."
+    },
+    {
+      "id": "q07_hindi_language_learning",
+      "intent": "Learn beginner Hindi script, Devanagari vowels, conversational grammar, and everyday vocabulary",
+      "relevant_doc_ids": [
+        "msu_basic_hindi"
+      ],
+      "secondary_doc_ids": [
+        "msu_basic_urdu"
+      ],
+      "max_minutes": null,
+      "notes": "Tests Indian language textbook retrieval while resisting Indic NLP Samanantar paper leakage."
+    },
+    {
+      "id": "q08_urdu_language_learning",
+      "intent": "Introductory Urdu textbook covering Nastaliq script, grammar, greetings, and basic dialogues",
+      "relevant_doc_ids": [
+        "msu_basic_urdu"
+      ],
+      "secondary_doc_ids": [
+        "msu_basic_hindi"
+      ],
+      "max_minutes": null,
+      "notes": "Tests South Asian language textbook retrieval."
+    },
+    {
+      "id": "q09_german_grammar_reading",
+      "intent": "Learn German grammar, noun cases, verb tenses, and academic reading comprehension",
+      "relevant_doc_ids": [
+        "wisc_reading_german"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests European language textbook retrieval."
+    },
+    {
+      "id": "q10_indian_literature_tagore",
+      "intent": "Classic Bengali and Indian literature by Rabindranath Tagore, lyrical poetry or novel about nationalism and home",
+      "relevant_doc_ids": [
+        "tagore_home_world",
+        "tagore_gitanjali"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": null,
+      "notes": "Tests Indian literature retrieval while resisting NITI Aayog Indian policy report leakage."
+    },
+    {
+      "id": "q11_shakespeare_tragedy_short",
+      "intent": "I have 15 minutes to read a classic Shakespeare tragedy play with ambition, betrayal, or Elsinore",
+      "relevant_doc_ids": [
+        "folger_macbeth",
+        "folger_hamlet"
+      ],
+      "secondary_doc_ids": [],
+      "max_minutes": 15,
+      "notes": "Tests drama/literature retrieval + 15-minute time budget."
+    },
+    {
+      "id": "q12_indian_yoga_philosophy",
+      "intent": "Swami Vivekananda Indian philosophy on karma yoga, selfless duty, meditation, and Vedanta",
+      "relevant_doc_ids": [
+        "vivekananda_karma_yoga",
+        "vivekananda_raja_yoga"
+      ],
+      "secondary_doc_ids": [
+        "tagore_gitanjali"
+      ],
+      "max_minutes": null,
+      "notes": "Tests Indian philosophy retrieval (English & Hindi)."
+    },
+    {
+      "id": "q13_philosophy_mind_epistemology",
+      "intent": "Philosophy chapters on consciousness, mind-body dualism, skepticism, and theory of knowledge",
+      "relevant_doc_ids": [
+        "rebus_phil_mind",
+        "rebus_epistemology"
+      ],
+      "secondary_doc_ids": [
+        "rebus_logic"
+      ],
+      "max_minutes": null,
+      "notes": "Tests Western philosophy textbook retrieval."
+    },
+    {
+      "id": "q14_light_tired_evening_20m",
+      "intent": "I am exhausted after work and have 20 minutes for a light relaxing poem, play, or classic story",
+      "relevant_doc_ids": [
+        "tagore_gitanjali",
+        "tagore_home_world",
+        "folger_macbeth",
+        "folger_hamlet"
+      ],
+      "secondary_doc_ids": [
+        "vivekananda_karma_yoga"
+      ],
+      "max_minutes": 20,
+      "notes": "Tests low cognitive load mood matching + 20-minute budget + confounder resistance."
+    }
+  ]
+}

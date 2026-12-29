@@ -50,8 +50,7 @@ CONTROLS = {
 
 async def main(root):
     if not os.environ.get("SARVAM_API_KEY"):
-        secret = Path.home() / ".t3/userdata/secrets/files/01394b23f849061b50134c97da061e88"
-        os.environ["SARVAM_API_KEY"] = secret.read_text().strip()
+        raise RuntimeError("SARVAM_API_KEY missing.")
     client = app.get_sarvam()
     assert client
     store = library.LibraryStore(root / "data", root / "memory")

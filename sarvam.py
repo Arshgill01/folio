@@ -197,7 +197,8 @@ def _protect_technical_terms(text: str, extra_terms: list[str] | None = None) ->
 
 def _restore_technical_terms(text: str, mapping: list[tuple[str, str]]) -> str:
     restored = text
-    for idx, (_, term) in enumerate(mapping):
+    for token, term in mapping:
+        idx = int(token[2:-2])
         restored = re.sub(
             rf"\[\[\s*(?:[A-Za-z\u0900-\u0DFF]{{1,3}}\s*)?{idx}\s*\]\]|\[(?:[A-Za-z\u0900-\u0DFF]{{1,3}}\s*)?{idx}\]",
             lambda _, t=term: t,
@@ -295,30 +296,60 @@ class SarvamClient:
 
     async def triage_batch(self, http: httpx.AsyncClient, docs: list[dict[str, Any]]) -> dict[str, Any]:
         """Batch up to 10 PDFs x 3 decisions (is_book, shelf, cognitive_load) in ONE 0-output-token Prism call."""
-        state_docs = [
-            {
+        import triage as tr
+
+        state_docs = []
+        for i, d in enumerate(docs):
+            sig = tr.extract_structural_tags(d)
+            item: dict[str, Any] = {
                 "idx": i,
-                "filename": d["filename"][:90],
-                "pages": d["pages"],
-                "avg_chars_per_page": d["avg_chars"],
+                "filename": (d.get("filename") or "")[:90],
+                "title": (d.get("title") or d.get("meta_title") or "")[:90],
+                "author": (d.get("author") or "")[:60],
+                "pages": int(d.get("pages") or 0),
+                "avg_chars_per_page": int(d.get("avg_chars") or 0),
                 "meta_title": (d.get("meta_title") or "")[:80],
                 "toc_sample": (d.get("toc_preview") or [])[:8],
-                "front_text": (d.get("front_digest") or "")[:850],
+                "front_text": (d.get("front_digest") or "")[:750],
             }
-            for i, d in enumerate(docs)
-        ]
+            if d.get("creator") or d.get("producer"):
+                item["creator"] = f"{d.get('creator') or ''} / {d.get('producer') or ''}".strip(" /")[:70]
+            if d.get("orientation"):
+                item["layout"] = {
+                    "orientation": d.get("orientation"),
+                    "aspect_ratio": d.get("aspect_ratio"),
+                    "body_avg_chars": d.get("body_avg_chars"),
+                    "median_font_size": d.get("median_font_size"),
+                    "two_column_ratio": d.get("two_column_ratio"),
+                    "digit_ratio": d.get("digit_ratio"),
+                    "needs_ocr": bool(d.get("needs_ocr")),
+                }
+            if sig["tags"]:
+                item["structural_cues"] = sig["tags"]
+            if d.get("body_digest"):
+                item["body_excerpt"] = str(d["body_digest"])[:450]
+            if d.get("end_digest"):
+                item["end_excerpt"] = str(d["end_digest"])[:300]
+            state_docs.append(item)
+
         questions: dict[str, dict[str, Any]] = {}
         for i in range(len(docs)):
             questions[f"d{i}_is_book"] = {
                 "type": "noul",
                 "instructions": (
-                    f"Is document idx {i} a readable book, textbook, novel, or study workbook "
-                    "(NOT a seating plan, university syllabus, Keynote/PowerPoint slide deck, invoice, or standalone research paper)?"
+                    f"Is document idx {i} a readable book, textbook, novel, essay collection, or language workbook "
+                    "in any language (including books ABOUT writing papers or talks, or textbooks with bibliographies) — "
+                    "and NOT a standalone academic paper/preprint, slide deck (PowerPoint/Keynote/Beamer), university syllabus, "
+                    "exam/homework sheet, invoice/bank/financial report, resume/CV, legal contract, or hardware datasheet?"
                 ),
             }
             questions[f"d{i}_shelf"] = {
                 "type": "choice",
-                "instructions": f"Assign document idx {i} to the single best shelf.",
+                "instructions": (
+                    f"Assign document idx {i} to the single best shelf. "
+                    "Use 'languages' only for language-learning textbooks/workbooks/graded readers, "
+                    "NOT native-language novels (fiction_narrative) or non-English math/philosophy books."
+                ),
                 "criteria": SHELF_CRITERIA,
             }
             questions[f"d{i}_load"] = {
@@ -333,21 +364,7 @@ class SarvamClient:
             p_book = float((ans.get(f"d{i}_is_book") or {}).get("noul", 0.0))
             shelf = str((ans.get(f"d{i}_shelf") or {}).get("choice") or "nonbook_noise")
             load = float((ans.get(f"d{i}_load") or {}).get("score", 2.0))
-            # Deterministic guard for sparse slide decks (.key / .pptx exported to PDF)
-            meta_low = (d.get("meta_title") or "").lower()
-            is_slide_meta = meta_low.endswith((".key", ".ppt", ".pptx")) or "slides" in meta_low
-            if is_slide_meta and d["avg_chars"] < 120:
-                p_book = min(p_book, 0.15)
-                shelf = "nonbook_noise"
-            is_book = (p_book >= 0.45) and shelf not in ("nonbook_noise", "academic_paper")
-            out.append(
-                {
-                    "is_book": is_book,
-                    "is_book_prob": round(p_book, 3),
-                    "shelf": shelf if is_book else ("academic_paper" if shelf == "academic_paper" else "nonbook_noise"),
-                    "cognitive_load": round(load, 2),
-                }
-            )
+            out.append(tr.fuse_prism_triage(d, p_book, shelf, load))
         return {"items": out, "elapsed_ms": res["elapsed_ms"]}
 
     async def rank_chapters(
@@ -357,34 +374,18 @@ class SarvamClient:
         candidates: list[dict[str, Any]],
     ) -> dict[str, Any]:
         """Single-pass order-invariant Prism choice ranking across up to 200 chapters (~135ms)."""
+        import ranking as rk
+
         pool = candidates[:200]
         if len(pool) < 2:
             return {"ranked": [(c["id"], 1.0) for c in pool], "elapsed_ms": 0}
-        criteria = {
-            c["id"]: (
-                f"{c['book_title'][:40]} ({SHELF_LABELS.get(c['shelf'], c['shelf'])}, load {c['cognitive_load']:.1f}/4) — "
-                f"{c['title'][:54]} ({c['est_min']}m, pp.{c['start_page']}-{c['end_page']})"
-                + (f": {c['snippet'][:125]}" if c.get("snippet") else "")
-            )
-            for c in pool
-        }
-        res = await self.prism_evaluate(
-            http,
-            {"reader_request": reader_intent},
-            {
-                "best_chapter": {
-                    "type": "choice",
-                    "instructions": (
-                        "Pick the single best chapter from the reader's own books that fits their current mood, "
-                        "curiosity, cognitive energy, and available time."
-                    ),
-                    "criteria": criteria,
-                }
-            },
-        )
-        probs = ((res.get("answers") or {}).get("best_chapter") or {}).get("probabilities") or {}
-        ranked = sorted(((k, float(v)) for k, v in probs.items()), key=lambda kv: kv[1], reverse=True)
-        return {"ranked": ranked, "elapsed_ms": res["elapsed_ms"]}
+        state, questions = rk.build_prism_ranking_request(reader_intent, pool, shelf_labels=SHELF_LABELS)
+        res = await self.prism_evaluate(http, state, questions)
+        ans = (res.get("answers") or {}).get("best_chapter") or {}
+        probs = ans.get("probabilities") or {}
+        choice = str(ans.get("choice") or "") or None
+        ranked = rk.calibrate_prism_probabilities(reader_intent, pool, probs, choice=choice)
+        return {"ranked": ranked, "elapsed_ms": int(res.get("elapsed_ms") or 0)}
 
     async def grade_recall(
         self,
@@ -399,13 +400,13 @@ class SarvamClient:
             {
                 "recall_depth": {
                     "type": "score",
-                    "instructions": "Grade factual accuracy and conceptual completeness of reader_recall against chapter_excerpt.",
+                    "instructions": "Judge only what the excerpt supports. In fiction, credit an accurate scene, character motive or telling detail. In nonfiction, credit explanations of ideas and mechanisms. Accept any language.",
                     "criteria": [
                         "Blank, off-topic, or completely wrong",
-                        "Vague fragment with almost no concrete mechanism",
+                        "Vague fragment with almost no concrete detail",
                         "Core idea partially right, important specifics missing",
                         "Strong accurate explanation missing 1-2 specific nuances",
-                        "Complete, accurate, nuanced synthesis of the chapter",
+                        "Accurate and insightful account of the excerpt",
                     ],
                 },
                 "has_misconception": {
@@ -446,8 +447,18 @@ class SarvamClient:
                 f"Previous note: {prior_transcript[:1600]}\nMissed: {missed_item['point']}\n"
                 f"Passage: {missed_item.get('quote', '')}\n"
                 "Create the new dilemma. Return only setting, change, question, target_distinction, forbidden_terms "
-                "and prior_note_summary as JSON.")
-        forbidden = []
+                "and prior_note_summary as JSON. In forbidden_terms list only distinctive terms from the source domain. "
+                "Do not use any of them in the setting, change or question. Avoid abbreviations and decimal points.")
+        # A model can forget to list the technical term it just gave away. Seed
+        # the exclusion list from the actual passage, independently of its JSON.
+        evidence = missed_item["point"] + " " + (missed_item.get("quote") or "")
+        anchors = _CANONICAL_TECH_PATTERNS + [
+            re.compile(r"\b(?:proxy|hedg(?:ed|ing)|[a-z]+-optimization|scope creep|reward hacking)\b", re.I),
+            re.compile(r"\b[A-Z][a-z]+(?=['’]s [Ll]aw)|\b\d+(?:\.\d+)?%"),
+        ]
+        forbidden = list(dict.fromkeys(m[0] for pat in anchors for m in pat.finditer(evidence)))
+        if forbidden:
+            prompt += " Keep these terms out of the scenario and question: " + ", ".join(forbidden)
         for _ in range(max_attempts):
             result = await self.chat_json(http, prompt, data)
             if "setting" in result and "change" in result:
@@ -594,12 +605,13 @@ class SarvamClient:
             "None of the chapters above are related to this recall — every other book on the shelf is on an unrelated topic"
         )
 
+        excerpt_limit = min(560, 30000 // len(pool))
         shelf_digest = [
             {
                 "id": c["id"],
                 "book": c["book_title"][:56],
                 "chapter": c["title"][:68],
-                "excerpt": (c.get("snippet") or "")[:200],
+                "excerpt": (c.get("snippet") or "")[:excerpt_limit],
             }
             for c in pool
         ]
@@ -626,7 +638,8 @@ class SarvamClient:
                     "type": "choice",
                     "instructions": (
                         "Classify the strongest conceptual bridge between reader_recall and other_books_on_shelf, "
-                        "or pick none if the other books are unrelated."
+                        "including cases where the same mistake occurs in different fields. Require concrete evidence "
+                        "in both passages. Pick none for an unrelated shelf or mere overlap in words."
                     ),
                     "criteria": BRIDGE_KIND_CRITERIA,
                 },
@@ -926,6 +939,7 @@ class SarvamClient:
             http,
             (
                 "You are a warm, incisive book editor responding to a reader's 60-second closed-book recall against tagged chapter pages ([Page N] ...). "
+                "For stories, respond to a scene, image, or motive the reader noticed. A plausible interpretation is not a factual error. Offer one overlooked detail from those pages only, never explain the ending or mention later events. "
                 "Return strict JSON with keys: "
                 "`headline` (STRICTLY 5 to 9 words max, non-punitive and truthful: if the reader recalled ANY real mechanism or idea from the chapter—even partially—name what they REMEMBERED in second person, e.g. 'You remembered the role of the KL penalty.'; ONLY say 'This note missed the chapter’s core topic.' if the recall is completely unrelated or factually opposite to the chapter), "
                 "`nailed` (0 to 3 ultra-short 2 to 5 word phrases naming concepts actually recalled accurately — return [] only if completely off-topic or wrong, NEVER invent praise), "
@@ -1017,8 +1031,10 @@ class SarvamClient:
             tr_chunk = (body.get("translated_text") or "").strip()
             if term_map:
                 tr_chunk = _restore_technical_terms(tr_chunk, term_map)
-            # Guard: if bracket tokens caused translator to echo pure ASCII for an Indic target, retry clean via Mayura
-            if target != "en-IN" and tr_chunk and not any(ord(ch) > 255 for ch in tr_chunk):
+            # A successful request can still return a blank, a fragment, or
+            # just the protected terms. Retry the unmasked text once.
+            truncated = not tr_chunk or (len(chunk) >= 80 and len(tr_chunk) < 20)
+            if truncated or (target != "en-IN" and not re.search(r"[\u0900-\u0dff]", tr_chunk)):
                 r_fb = await http.post(
                     f"{self._base}/translate",
                     headers=self._headers,
@@ -1032,9 +1048,11 @@ class SarvamClient:
                 )
                 if r_fb.status_code < 400:
                     fb_txt = (r_fb.json().get("translated_text") or "").strip()
-                    if any(ord(ch) > 255 for ch in fb_txt):
+                    if fb_txt and (target == "en-IN" or re.search(r"[\u0900-\u0dff]", fb_txt)):
                         tr_chunk = fb_txt
                         used_model = "mayura:v1"
+            if not tr_chunk or (len(chunk) >= 80 and len(tr_chunk) < 20):
+                raise SarvamAPIError("The translation was incomplete. Try this paragraph again.")
             out_parts.append(tr_chunk)
 
         return {

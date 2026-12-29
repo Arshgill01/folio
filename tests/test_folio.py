@@ -28,7 +28,7 @@ def isolated_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClie
 def test_demo_library_generation_includes_scanned_book_decoys_and_duplicate():
     demo = make_demo_library.ensure_demo_library()
     pdfs = list(demo.glob("*.pdf"))
-    assert len(pdfs) == 10
+    assert len(pdfs) == 11
     assert (demo / "CamScanner_04_focus_essays.pdf").is_file()
     assert (demo / "sys_notes_final (1).pdf").is_file()
     assert (demo / "Seating_Plan_CS201_Midsem.pdf").is_file()
@@ -38,7 +38,7 @@ def test_initial_library_scan_separates_books_decoys_and_duplicates(isolated_cli
     r = isolated_client.get("/api/library")
     assert r.status_code == 200
     data = r.json()
-    assert len(data["books"]) == 6
+    assert len(data["books"]) == 7
     assert len(data["filtered"]) == 3
     assert len(data["duplicates"]) == 1
     assert data["featured"] and data["featured"]["pick"]["book_title"]
@@ -105,7 +105,7 @@ def test_override_rescues_filtered_item_and_fsrs_interval_scales(isolated_client
     decoy_id = lib["filtered"][0]["id"]
     r2 = isolated_client.post(f"/api/books/{decoy_id}/override", json={"override": "book"})
     assert r2.status_code == 200
-    assert len(r2.json()["books"]) == 7
+    assert len(r2.json()["books"]) == 8
     assert len(r2.json()["filtered"]) == 2
 
     # FSRS-lite interval sanity
@@ -772,3 +772,25 @@ def test_unfold_endpoint_spoiler_free_and_bilingual_term_preservation(
     assert "PPO" in body["gloss"]
     assert body["anchor_terms"] == ["KL-divergence", "PPO", "Goodhart's Law"]
     assert len(body["spoken_text"]) > 20
+
+
+@pytest.mark.parametrize("first", ["", "মাত্র", "KL-divergence!!"])
+def test_incomplete_translation_retries_unmasked_text(first):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+
+    import sarvam
+
+    def reply(text):
+        response = Mock(status_code=200)
+        response.json.return_value = {"translated_text": text}
+        return response
+
+    source = "KL-divergence keeps an updated policy from drifting too far from the reference policy."
+    translated = "KL-divergence নতুন নীতিকে মূল নীতি থেকে বেশি দূরে সরে যেতে বাধা দেয়।"
+    http = AsyncMock()
+    http.post.side_effect = [reply(first), reply(translated)]
+    result = asyncio.run(sarvam.SarvamClient("test").translate_text(http, source, "bn-IN"))
+    assert result["translated_text"] == translated
+    assert http.post.await_args.kwargs["json"]["input"] == source
+    assert result["model"] == "mayura:v1"

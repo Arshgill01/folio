@@ -16,7 +16,24 @@ def _add_print_cover(doc: fitz.Document, style: str, title: str, subtitle: str, 
     clean_t = title.replace("·", "-").replace("—", "-").replace("–", "-")
     clean_s = subtitle.replace("·", "-").replace("—", "-").replace("–", "-")
 
-    if style == "prussian_modern":
+    if style == "ferry":
+        sea, cream, dusk = (0.09, 0.22, 0.24), (1, 0.94, 0.79), (0.94, 0.48, 0.28)
+        page.draw_rect(page.rect, color=sea, fill=sea)
+        page.insert_text((58, 125), "The Last", fontsize=80, fontname="tiro", color=cream)
+        page.insert_text((58, 207), "Ferry", fontsize=88, fontname="tiit", color=cream)
+        page.insert_text((60, 255), clean_s, fontsize=19, fontname="tiro", color=cream)
+        page.draw_circle((390, 484), 104, color=dusk, fill=dusk)
+        for n in range(13):
+            x = 135 + (n * 61) % 200
+            y = 515 + n * 13
+            page.draw_line((x, y), (550 - (n * 37) % 80, y), color=sea if n < 6 else dusk, width=9 if n < 6 else 2)
+        page.draw_polyline([(72, 498), (320, 498), (286, 522), (97, 522)], closePath=True, fill=cream, color=cream)
+        page.draw_rect((130, 464, 258, 499), color=cream, fill=cream)
+        for x in range(139, 245, 23):
+            page.draw_rect((x, 472, x + 14, 489), color=sea, fill=sea)
+        page.insert_text((60, 760), author.upper(), fontsize=16, fontname="hebo", color=cream)
+
+    elif style == "prussian_modern":
         # Crisp cream ground + deep Prussian blue upper band + minimalist alignment bars
         page.draw_rect(page.rect, color=(0.968, 0.960, 0.941), fill=(0.968, 0.960, 0.941))
         page.draw_rect(fitz.Rect(0, 0, 595, 455), color=(0.09, 0.19, 0.29), fill=(0.09, 0.19, 0.29))
@@ -241,8 +258,8 @@ def _build_decoy_pdf(path: Path, header: str, rows_per_page: list[str], pages: i
 def ensure_demo_library(target_dir: Path = DEMO_DIR) -> Path:
     """Create the bundled copyright-clean messy folder if not already present."""
     target_dir.mkdir(parents=True, exist_ok=True)
-    marker = target_dir / ".demo_v4_ready"
-    if marker.is_file() and len(list(target_dir.glob("*.pdf"))) >= 9:
+    marker = target_dir / ".demo_v9_ready"
+    if marker.is_file() and len(list(target_dir.glob("*.pdf"))) >= 11:
         return target_dir
 
     # 1. Cryptic filename: book.pdf
@@ -474,6 +491,8 @@ def ensure_demo_library(target_dir: Path = DEMO_DIR) -> Path:
                 "2. Kill Tests Beat Optimism",
                 [
                     [
+                        "When a team measures progress by counting features, every new button improves the score. "
+                        "Soon nobody can find the button they came for. Watch one stranger try to finish the job instead.",
                         "Most wasted weekends come from building UI before testing the hardest underlying assumption. "
                         "A fifteen-minute throwaway script run against real messy inputs exposes more truth than three "
                         "hours of clean mockups.",
@@ -482,6 +501,81 @@ def ensure_demo_library(target_dir: Path = DEMO_DIR) -> Path:
                     ],
                 ],
             ),
+        ],
+    )
+
+    # An original short story with consecutive scenes for the return-visit demo.
+    _build_structured_book(
+        target_dir / "ferry.pdf",
+        style="ferry",
+        title="The Last Ferry",
+        subtitle="A short story in four crossings",
+        author="Folio Originals",
+        chapters=[
+            ("1. A Bell in the Rain", [
+                [
+                    "On the evening the bridge opened, Leela sold one ticket for the last ferry. The passenger was a boy of about eleven. He paid in fifty-paise coins and asked for a receipt.",
+                    "She gave him the pink half of the ticket. He studied it under the bulb, turned it over and said, 'It doesn't say what time we went.'",
+                    "'We haven't gone yet,' Leela said.",
+                    "Three buses crossed the new bridge while they waited. Each came out of the rain with all its windows lit, like a block of flats moving sideways. The boy watched the buses. Leela watched the boy.",
+                    "At seven she took the brass bell down from its nail and struck it twice. For thirty-one years this had been enough to bring somebody running down the steps, holding a newspaper over a good shirt, shouting for her to wait.",
+                ],
+                [
+                    "Nobody came. She put the bell in her shopping bag beside a green coconut and the envelope with her last week's pay. The boy climbed aboard.",
+                    "Her brother Babu was already at the wheel. He had been looking forward to this evening since the first concrete pillar went up in the river. Tomorrow he would sleep until the tea was cold. On Monday he would learn to drive a bus.",
+                    "'Can we go slowly?' the boy asked.",
+                    "Babu had spent most of his working life being asked to hurry. He looked delighted. He brought the engine down to a comfortable cough and eased the boat away from the landing.",
+                    "Halfway across, where the bridge lights broke up in the black water, the boy took a small steel box out of his schoolbag. He lifted the lid and held it out into the rain.",
+                ],
+            ]),
+            ("2. The Passenger List", [
+                [
+                    "'My mother wants the sound,' he said.",
+                    "Inside the box, wrapped in a handkerchief, was a little phone. A red line was travelling across its screen. Leela leaned over to see. The line jumped when she moved, recording the creak of the bench.",
+                    "'Where is your mother?'",
+                    "'In the hospital near the market. She used to come this way to school. I told her I'd get the whole crossing.'",
+                    "Leela knew that school. On wet mornings the girls would stand in a row under the canvas awning and wring out the ends of their plaits into the river. For years there had been a sign above them saying that anyone caught washing clothes on board would be fined five rupees.",
+                ],
+                [
+                    "She asked his mother's name. When he told her, she could see a small girl in a white blouse standing at the head of the queue with a bundle of pink tickets held together by a safety pin.",
+                    "'That one owes me money,' Leela said.",
+                    "The boy shut the lid.",
+                    "'How much?'",
+                    "'Oh, the price of a mango. She ate mine one day when I was asleep.'",
+                    "The lid went up again. Leela heard herself laughing, then heard the sound come back to her a moment later, thin and high, from the bottom of the steel box.",
+                ],
+            ]),
+            ("3. Something Missing", [
+                [
+                    "At the far bank, Babu tied up and went to find the man who was supposed to take the keys. The boy stayed on the bench. He had put the phone to his ear and was frowning.",
+                    "'What's wrong?' Leela asked.",
+                    "'It starts too late.'",
+                    "He played it for her. There was the engine, loud enough to rattle the spoon in her bag. There was the rain on the roof and somebody asking to go slowly. Then came a very long stretch of water.",
+                    "'She said there'd be a bell.'",
+                ],
+                [
+                    "Leela felt in the bag and took it out. The boy held up his phone. She rang twice, hard, and a dog on the steps woke up and barked until the watchman came out of his hut.",
+                    "They listened to the recording. Without the wooden wall of the ticket office behind it, the bell sounded like a spoon against a glass.",
+                    "The watchman suggested they try the hut. They tried the hut, the underside of the jetty and the hollow of an upturned canoe. The dog followed them everywhere, interested in the work.",
+                    "By the time Babu returned, all three of them were standing on the steps looking across the water at the ticket office.",
+                ],
+            ]),
+            ("4. The Return Ticket", [
+                [
+                    "Babu sighed and took the rope off the post.",
+                    "'You'll have to buy a return ticket,' he told the boy, who turned his pockets inside out to show two pieces of chalk and a marble.",
+                    "'Put it on the mango account,' Leela said.",
+                    "This time they left the phone running all the way across. Leela went straight up the steps and hung the bell on its nail. The boy stood in the doorway. He held the box against his chest and nodded.",
+                    "She rang twice. The little room filled with the sound, so familiar that she could almost feel the damp weight of a roll of tickets in her left hand.",
+                ],
+                [
+                    "And then somebody came running down the steps.",
+                    "It was Babu, his good shirt over his head, shouting, 'Wait! Wait for me!' He ran straight past the office and out onto the empty landing, where he stood with his hands on his knees, laughing too hard to get his breath.",
+                    "The boy played it back once. He was satisfied.",
+                    "Leela borrowed his pencil. On the back of the pink ticket she wrote the time, the date, and, after a little thought, the names of all three passengers.",
+                    "They took the bus home. From the top of the bridge she could see the light she had left on in the ticket office. It was a very small light. She could see it almost all the way to the other side.",
+                ],
+            ]),
         ],
     )
 

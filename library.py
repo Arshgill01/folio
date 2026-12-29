@@ -6,6 +6,7 @@ import datetime as dt
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -20,10 +21,12 @@ import pymupdf as fitz
 from PIL import Image
 
 import sarvam as sv
+import triage as tr
+import chapter_search
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".Trash", "Library", ".folio", ".cache"}
 SKIP_TOC_RE = re.compile(
-    r"^(cover|title\s*page|copyright|contents|table of contents|preface|foreword|index|"
+    r"^((?:book\s+)?cover\b|half[- ]?title|title\s*page|copyright|contents|table of contents|preface|foreword|index|"
     r"bibliography|references|acknowledg|about the|glossary|dedication|appendix|colophon|list of )",
     re.I,
 )
@@ -52,109 +55,27 @@ def _sha256_head(path: Path) -> str:
 
 
 def _clean_filename_title(filename: str) -> str:
-    stem = Path(filename).stem
-    # Strip Anna's archive / z-lib hashes & noise suffixes
-    stem = re.sub(r"\s*--\s*[0-9a-f]{16,}.*$", "", stem, flags=re.I)
-    stem = re.sub(r"\s*\(z-lib\.io\)|\s*pdfcoffee\.com_", "", stem, flags=re.I)
-    stem = stem.replace("_", " ").strip(" -.")
-    return " ".join(stem.split())[:100] or filename
+    return tr.clean_filename_title(filename)
 
 
 def _extract_cover_title_from_page(page: fitz.Page) -> str:
     """Extract the largest prominent title lines from page 1 when PDF metadata is blank or cryptic."""
-    try:
-        blocks = (page.get_text("dict") or {}).get("blocks") or []
-    except Exception:
-        return ""
-    spans: list[tuple[float, float, str]] = []
-    for b in blocks:
-        for line in b.get("lines") or []:
-            line_text = " ".join((s.get("text") or "").strip() for s in (line.get("spans") or [])).strip()
-            if len(line_text) < 2:
-                continue
-            max_sz = max((float(s.get("size") or 0) for s in (line.get("spans") or [])), default=0.0)
-            y0 = float((line.get("bbox") or [0, 0, 0, 0])[1])
-            if max_sz >= 14.0 and not re.fullmatch(r"[\d\W]+", line_text):
-                spans.append((max_sz, y0, line_text))
-    if not spans:
-        return ""
-    top_sz = max(s[0] for s in spans)
-    title_lines = [s for s in spans if s[0] >= top_sz * 0.82]
-    title_lines.sort(key=lambda s: s[1])
-    seen_lines: set[str] = set()
-    uniq_lines: list[str] = []
-    for _, _, txt in title_lines:
-        norm = " ".join(txt.lower().split())
-        if norm not in seen_lines:
-            seen_lines.add(norm)
-            uniq_lines.append(txt)
-    joined = " ".join(uniq_lines[:4])
-    joined = " ".join(joined.split())[:100]
-    # Collapse accidental drop-shadow consecutive repeated words/phrases
-    joined = re.sub(r"\b(\w+(?:\s+\w+){0,3})\s+\1\b", r"\1", joined, flags=re.I)
-    if len(joined) > 12 and joined.upper() == joined:
-        joined = joined.title()
-    return joined if len(joined) >= 4 else ""
+    return tr.extract_cover_title_from_page(page)
 
 
 def _is_meaningful_meta_title(meta_title: str) -> bool:
-    t = (meta_title or "").strip()
-    if len(t) < 4:
-        return False
-    low = t.lower()
-    bad = (
-        "camscanner",
-        "microsoft word",
-        "untitled",
-        "acknowledgments",
-        "http://",
-        "https://",
-        ".key",
-        ".ppt",
-        ".docx",
-        "slide",
-    )
-    if any(b in low for b in bad):
-        return False
-    if re.fullmatch(r"(unit|chapter|module|section|part|lecture|week)\s*[\d.\-ivx]+", low):
-        return False
-    return True
+    return tr.is_meaningful_meta_title(meta_title)
 
 
 def _offline_triage(probe: dict[str, Any]) -> dict[str, Any]:
-    """Deterministic fallback ONLY when SARVAM_API_KEY is absent."""
-    hay = f"{probe['filename']} {probe['meta_title']} {probe['front_digest'][:600]}".lower()
-    meta_low = (probe.get("meta_title") or "").lower()
-    if any(k in hay for k in ("seating plan", "syllabus", "credit structure", "invigilator", "workshop slides", "even_sem")) or meta_low.endswith((".key", ".ppt", ".pptx")):
-        return {"is_book": False, "is_book_prob": 0.08, "shelf": "nonbook_noise", "cognitive_load": 1.2}
-    if any(k in hay for k in ("arxiv", "gravity waves", "abstract:", "proceedings of")):
-        return {"is_book": False, "is_book_prob": 0.28, "shelf": "academic_paper", "cognitive_load": 3.8}
-    if any(k in hay for k in ("german", "deutsch", "grammatik", "geschichten", "menschen", "studienkolleg", "kurze")):
-        return {"is_book": True, "is_book_prob": 0.92, "shelf": "languages", "cognitive_load": 1.1}
-    if any(k in hay for k in ("reinforcement", "deep learning", "python", "systems", "parallel", "queue", "latency", "algorithm", "rlhf")):
-        return {"is_book": True, "is_book_prob": 0.95, "shelf": "cs_ml", "cognitive_load": 2.3}
-    if any(k in hay for k in ("meditations", "stoic", "seneca", "thinking", "focus", "shipping", "craft", "procrastin")):
-        return {"is_book": True, "is_book_prob": 0.91, "shelf": "philosophy_mind", "cognitive_load": 1.3}
-    return {"is_book": True, "is_book_prob": 0.78, "shelf": "fiction_narrative", "cognitive_load": 1.0}
+    """Deterministic multi-signal fallback when SARVAM_API_KEY is absent."""
+    return tr.classify_probe(probe)
 
 
 def _offline_rank_chapters(query: str, candidates: list[dict[str, Any]]) -> list[tuple[str, float]]:
-    q_words = set(re.findall(r"[a-zA-Z0-9]{3,}", query.lower()))
-    wants_light = any(w in query.lower() for w in ("tired", "fried", "unwind", "light", "story", "easy", "short", "relax", "burnt"))
-    wants_short = any(w in query.lower() for w in ("10", "15", "quick", "brief", "short"))
-    scored = []
-    for c in candidates:
-        hay = f"{c['book_title']} {c['title']} {c.get('snippet', '')} {c['shelf']}".lower()
-        overlap = sum(2.0 for w in q_words if w in hay)
-        bonus = 0.0
-        if wants_light and c["cognitive_load"] <= 1.8:
-            bonus += 1.5
-        if wants_short and c["est_min"] <= 18:
-            bonus += 0.9
-        scored.append((c["id"], overlap + bonus + 0.1))
-    scored.sort(key=lambda kv: kv[1], reverse=True)
-    total = sum(v for _, v in scored[:12]) or 1.0
-    return [(cid, round(val / total, 3)) for cid, val in scored]
+    import ranking as rk
+
+    return rk.rank_candidates_offline(query, candidates)
 
 
 def compute_next_interval_days(depth_score: float, has_misconception: bool, prev_days: int = 0) -> int:
@@ -167,106 +88,494 @@ def compute_next_interval_days(depth_score: float, has_misconception: bool, prev
     return max(7, int(round(max(3, prev_days) * 2.7)))
 
 
+_STRIP_GLYPHS_RE = re.compile(r"[\ufffd\ue000-\uf8ff\x00-\x08\x0b\x0c\x0e-\x1f]")
+_FOLIO_NUM_RE = re.compile(r"^(?:page\s*)?[\[\(—–\-]*\s*(?:\d{1,4}|[ivxlcdm]{1,8})\s*[\]\)—–\-.\s]*$", re.I)
+_SENT_END_RE = re.compile(r"[.!?…][”’\"'\)\]]*\s*$")
+_DROPCAP_RE = re.compile(r"^[‘“\"'(\[]?[A-Z]$")
+_MONO_FONT_RE = re.compile(
+    r"(?:mono|cour|tt\d|sftt|cmtt|consol|menlo|fira|code|typewriter|inconsolata|lucida\s*console)",
+    re.I,
+)
+_BULLET_GLYPH_RE = re.compile(r"^[•◦▪▸►]\s*")
+_LIST_ITEM_RE = re.compile(r"^(?:[-–*]\s+\S|\(\d+\)\s+\S|\d+\.\s+[A-Z]|\[\d+\]\s+\S)")
+_URL_TAIL_RE = re.compile(r"(?:https?://|www\.)\S*[/.\-_~=&?]$", re.I)
+
+
+def _join_wrapped_lines(prev_text: str, next_text: str, *, is_mono: bool = False) -> str:
+    """Join two wrapped lines within a paragraph, repairing line-wrap hyphens cleanly."""
+    if is_mono:
+        return f"{prev_text}\n{next_text}"
+    if prev_text.endswith("\u00ad"):
+        return prev_text[:-1].rstrip() + next_text
+    if prev_text.endswith("-") and not prev_text.endswith(("--", " -")):
+        m_prev = re.search(r"([A-Za-z0-9]+)-$", prev_text)
+        m_next = re.match(r"^([A-Za-z]+)", next_text)
+        if m_prev and m_next:
+            prefix = m_prev.group(1)
+            suffix = m_next.group(1)
+            keep_hyphen = (
+                next_text[0].isupper()
+                or any(ch.isdigit() for ch in prefix)
+                or prefix.isupper()
+                or len(prefix) == 1
+                or (prefix.lower() == "self" and not suffix.lower().startswith(("ish", "less", "same")))
+                or (
+                    prefix.lower() in {"well", "high", "cross", "quasi", "multi", "non"}
+                    and len(suffix) >= 3
+                    and not suffix.lower().startswith(("er", "est", "ing", "ed", "ly", "ness", "sense", "tipl"))
+                )
+            )
+            if keep_hyphen:
+                return prev_text + next_text
+            return prev_text[:-1] + next_text
+    if _URL_TAIL_RE.search(prev_text) and next_text and not next_text[0].isspace():
+        return prev_text + next_text
+    return f"{prev_text} {next_text}"
+
+
+def _order_column_lines(lines: list[dict[str, Any]], pw: float) -> list[dict[str, Any]]:
+    """Order lines in reading order, reading paired columns down between full-width headings."""
+    ordered = sorted(lines, key=lambda ln: (round(ln["line_y0"], 1), ln["box_x0"]))
+    mid = pw / 2.0
+    out: list[dict[str, Any]] = []
+    band: list[dict[str, Any]] = []
+    band_seq = 0
+    for ln in [*ordered, None]:
+        if ln is not None and (ln["box_x1"] <= mid - 3.0 or ln["box_x0"] >= mid + 3.0):
+            band.append(ln)
+            continue
+        left = [x for x in band if x["box_x0"] < mid]
+        right = [x for x in band if x["box_x0"] >= mid]
+        left_max_w = max((x["box_x1"] - x["box_x0"] for x in left), default=0.0)
+        right_max_w = max((x["box_x1"] - x["box_x0"] for x in right), default=0.0)
+        if (
+            min(len(left), len(right)) >= 2
+            and left_max_w >= 0.08 * pw
+            and right_max_w >= 0.08 * pw
+            and max(left[0]["line_y0"], right[0]["line_y0"]) < min(left[-1]["line_y0"], right[-1]["line_y0"])
+        ):
+            band_seq += 1
+            for x in left:
+                x["col_id"] = (band_seq, 0)
+                out.append(x)
+            for x in right:
+                x["col_id"] = (band_seq, 1)
+                out.append(x)
+        else:
+            for x in band:
+                x["col_id"] = (0, 0)
+                out.append(x)
+        band = []
+        if ln is not None:
+            ln["col_id"] = (0, 0)
+            out.append(ln)
+    return out
+
+
 def _extract_page_elements(pg: fitz.Page) -> tuple[list[dict[str, Any]], list[str]]:
     """Extract normalized spatial body paragraph blocks (<2ms via PyMuPDF) + clean page paragraphs.
 
-    Coalesces multi-line paragraphs cleanly and strips running headers (top 10%) and page numbers (bottom 10%).
+    Uses line-level geometry to preserve reading order across columns, reattach ornamental drop-caps,
+    split indented or spaced paragraphs, repair line-wrap hyphens, and strip margin headers/footers
+    while keeping stable 1-to-1 PDF bounding boxes on body_blocks for bookmarks and unfold highlights.
     """
     pw = float(pg.rect.width or 1.0)
     ph = float(pg.rect.height or 1.0)
-    raw: list[dict[str, Any]] = []
-    for b in pg.get_text("blocks"):
-        if len(b) < 7:
+    flags = fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES
+    blocks = pg.get_text("dict", flags=flags).get("blocks", [])
+
+    raw_lines: list[dict[str, Any]] = []
+    for b in blocks:
+        if b.get("type", 0) != 0:
             continue
-        x0, y0, x1, y1, txt, _, btype = b[:7]
-        if btype != 0:
+        for ln in b.get("lines", []):
+            spans = ln.get("spans", [])
+            if not spans:
+                continue
+            raw_concat = "".join(str(s.get("text", "")) for s in spans)
+            sanitized = _STRIP_GLYPHS_RE.sub("", raw_concat)
+            trailing_space = bool(sanitized and sanitized[-1].isspace())
+            clean = " ".join(sanitized.split()).strip()
+            if not clean:
+                continue
+            x0, y0, x1, y1 = (float(v) for v in ln["bbox"])
+            lh = max(1.0, y1 - y0)
+            weighted_sz: dict[float, int] = {}
+            max_sz = 0.0
+            nonspace_chars = 0
+            mono_chars = 0
+            for s in spans:
+                st = _STRIP_GLYPHS_RE.sub("", str(s.get("text", ""))).strip()
+                if not st:
+                    continue
+                sz = float(s.get("size") or lh)
+                max_sz = max(max_sz, sz)
+                rsz = round(sz * 2.0) / 2.0
+                weighted_sz[rsz] = weighted_sz.get(rsz, 0) + len(st)
+                nonspace_chars += len(st)
+                if _MONO_FONT_RE.search(str(s.get("font", ""))):
+                    mono_chars += len(st)
+            dom_sz = max(weighted_sz.items(), key=lambda kv: kv[1])[0] if weighted_sz else max(1.0, max_sz or lh)
+            raw_lines.append(
+                {
+                    "x0": x0,
+                    "y0": y0,
+                    "x1": x1,
+                    "y1": y1,
+                    "box_x0": x0,
+                    "box_y0": y0,
+                    "box_x1": x1,
+                    "box_y1": y1,
+                    "line_y0": y0,
+                    "line_y1": y1,
+                    "flow_x0": x0,
+                    "lh": lh,
+                    "size": dom_sz,
+                    "max_size": max(dom_sz, max_sz),
+                    "is_mono": nonspace_chars > 0 and mono_chars == nonspace_chars,
+                    "raw_trailing_space": trailing_space,
+                    "text": clean,
+                }
+            )
+
+    if not raw_lines:
+        return [], []
+
+    central = [ln for ln in raw_lines if 0.10 * ph <= ln["y0"] <= 0.84 * ph and len(ln["text"]) >= 3]
+    sample_pool = central or raw_lines
+    sz_hist: dict[float, int] = {}
+    for ln in sample_pool:
+        sz_hist[ln["size"]] = sz_hist.get(ln["size"], 0) + len(ln["text"])
+    body_size = max(sz_hist.items(), key=lambda kv: kv[1])[0]
+    body_lhs = sorted(ln["lh"] for ln in sample_pool if abs(ln["size"] - body_size) <= 1.5)
+    body_lh = body_lhs[len(body_lhs) // 2] if body_lhs else body_size * 1.2
+
+    # Group lines into approximate horizontal baseline rows for margin header/footer filtering
+    by_y = sorted(raw_lines, key=lambda ln: (ln["y0"], ln["x0"]))
+    rows: list[list[dict[str, Any]]] = []
+    for ln in by_y:
+        if rows:
+            prev_row = rows[-1]
+            ry0 = min(x["y0"] for x in prev_row)
+            ry1 = max(x["y1"] for x in prev_row)
+            min_h = max(1.0, min(ry1 - ry0, ln["lh"]))
+            if abs(ln["y0"] - ry0) <= 0.45 * min_h or abs(ln["y1"] - ry1) <= 0.45 * min_h:
+                prev_row.append(ln)
+                continue
+        rows.append([ln])
+
+    kept_rows: list[list[dict[str, Any]]] = []
+    n_rows = len(rows)
+    for r_idx, row in enumerate(rows):
+        row_sorted = sorted(row, key=lambda x: x["x0"])
+        ry0 = min(x["y0"] for x in row_sorted)
+        ry1 = max(x["y1"] for x in row_sorted)
+        ypct = ry0 / ph * 100.0
+        y1pct = ry1 / ph * 100.0
+        rmax_sz = max(x["max_size"] for x in row_sorted)
+        rtext = " ".join(x["text"] for x in row_sorted).strip()
+        alpha = sum(1 for c in rtext if c.isalpha())
+        max_hgap = max(
+            (row_sorted[i + 1]["x0"] - row_sorted[i]["x1"] for i in range(len(row_sorted) - 1)),
+            default=0.0,
+        )
+        has_folio_seg = any(_FOLIO_NUM_RE.fullmatch(x["text"]) for x in row_sorted)
+        is_split_margin = len(row_sorted) >= 2 and (max_hgap >= 0.12 * pw or has_folio_seg)
+
+        if r_idx == 0 and ypct < 10.0 and y1pct < 12.8 and (n_rows == 1 or rmax_sz < 1.28 * body_size):
+            if _FOLIO_NUM_RE.fullmatch(rtext):
+                continue
+            if is_split_margin and has_folio_seg and len(rtext) <= 120:
+                continue
+            if n_rows >= 2:
+                next_ry0 = min(x["y0"] for x in rows[1])
+                gap_below = next_ry0 - ry1
+                if alpha >= 3 and rtext.upper() == rtext:
+                    continue
+                if is_split_margin and len(rtext) <= 120 and (has_folio_seg or gap_below >= 0.45 * body_lh):
+                    continue
+                if ypct < 8.6 and len(rtext) <= 115 and (
+                    (rmax_sz <= 0.92 * body_size and not _SENT_END_RE.search(rtext))
+                    or "|" in rtext
+                    or "www." in rtext.lower()
+                    or "http://" in rtext.lower()
+                    or "https://" in rtext.lower()
+                    or (
+                        not _SENT_END_RE.search(rtext)
+                        and re.match(r"^(?:chapter|section|part)\s+[\divxlcdm]+\b", rtext, re.I)
+                    )
+                ):
+                    continue
+
+        if r_idx == n_rows - 1 and (ypct >= 84.0 or y1pct >= 91.0):
+            if _FOLIO_NUM_RE.fullmatch(rtext):
+                continue
+            if is_split_margin and has_folio_seg and len(rtext) <= 110:
+                continue
+            if n_rows >= 2:
+                prev_ry1 = max(x["y1"] for x in rows[r_idx - 1])
+                gap_above = ry0 - prev_ry1
+                has_domain = bool(re.search(r"\.(?:com|org|net|edu|io)\b", rtext, re.I))
+                if (ypct >= 90.0 or y1pct >= 92.0) and len(rtext) < 45 and (not _SENT_END_RE.search(rtext) or has_domain):
+                    continue
+                if is_split_margin and len(rtext) <= 110 and gap_above >= 0.35 * body_lh:
+                    continue
+                if (
+                    rmax_sz <= 0.88 * body_size
+                    and len(rtext) <= 95
+                    and gap_above >= 0.55 * body_lh
+                    and (not _SENT_END_RE.search(rtext) or has_domain)
+                ):
+                    continue
+                if (
+                    len(rtext) <= 95
+                    and gap_above >= 0.8 * body_lh
+                    and re.search(
+                        r"(?:free\s+ebooks|planet\s+ebook|www\.|https?://|all\s+rights\s+reserved)",
+                        rtext,
+                        re.I,
+                    )
+                ):
+                    continue
+
+        kept_rows.append(row_sorted)
+
+    surviving = [ln for row in kept_rows for ln in row]
+    if not surviving:
+        return [], []
+
+    # Reattach ornamental drop-caps to top-aligned opening line and align wrapped drop-cap lines
+    consumed_ids: set[int] = set()
+    for i, dc in enumerate(surviving):
+        if i in consumed_ids or not _DROPCAP_RE.fullmatch(dc["text"]):
             continue
-        lines = [" ".join(ln.split()) for ln in str(txt).splitlines() if ln.strip()]
-        clean = " ".join(lines).strip()
-        if not clean:
+        if not (dc["max_size"] >= 1.42 * body_size or dc["lh"] >= 1.65 * body_lh):
             continue
-        ypct = float(y0) / ph * 100.0
-        y1pct = float(y1) / ph * 100.0
-        alpha = sum(1 for c in clean if c.isalpha())
-        # Filter all-caps running headers in top 10% of page
-        if ypct < 10.0 and alpha >= 3 and clean.upper() == clean:
+        dc_w = max(1.0, dc["x1"] - dc["x0"])
+        candidates: list[tuple[float, float, int]] = []
+        for j, tgt in enumerate(surviving):
+            if j == i or j in consumed_ids:
+                continue
+            if tgt["max_size"] >= 0.85 * dc["max_size"] and tgt["lh"] >= 0.85 * dc["lh"]:
+                continue
+            dx = tgt["x0"] - dc["x1"]
+            if tgt["x0"] <= dc["x0"] + 0.5:
+                continue
+            if not (-0.65 * dc_w - 4.0 <= dx <= dc_w + 18.0):
+                continue
+            if not (dc["y0"] <= tgt["y1"] and dc["y1"] >= tgt["y0"] + 0.25 * tgt["lh"]):
+                continue
+            if abs(tgt["y0"] - dc["y0"]) > max(20.0, 1.15 * dc["lh"]):
+                continue
+            candidates.append((abs(tgt["y0"] - dc["y0"]), abs(dx), j))
+        if not candidates:
             continue
-        # Filter standalone page numbers / tiny running footers in bottom 10% of page
-        if (ypct >= 90.0 or y1pct >= 92.0) and (
-            len(clean) < 35 or re.fullmatch(r"(?:page\s*)?[\divxlcdm.\-–—]+", clean, re.I)
-        ):
+        candidates.sort()
+        _, _, best_j = candidates[0]
+        tgt = surviving[best_j]
+        wrap_x0 = tgt["x0"]
+        dx = tgt["x0"] - dc["x1"]
+        need_space = (
+            dc["raw_trailing_space"]
+            or tgt["text"][:1].isupper()
+            or (dc["text"][-1] in {"I", "A"} and dx >= 0.45 * body_size)
+        )
+        tgt["text"] = f"{dc['text']} {tgt['text']}" if need_space else f"{dc['text']}{tgt['text']}"
+        tgt["box_x0"] = min(dc["x0"], tgt["box_x0"])
+        tgt["box_y0"] = min(dc["y0"], tgt["box_y0"])
+        tgt["box_x1"] = max(dc["x1"], tgt["box_x1"])
+        tgt["box_y1"] = max(dc["y1"], tgt["box_y1"])
+        tgt["flow_x0"] = dc["x0"]
+        consumed_ids.add(i)
+        for k, other in enumerate(surviving):
+            if k == best_j or k in consumed_ids:
+                continue
+            mid_y = 0.5 * (other["line_y0"] + other["line_y1"])
+            if other["line_y0"] >= tgt["line_y0"] and mid_y < dc["y1"] - 1.5 and abs(other["x0"] - wrap_x0) <= 2.8:
+                other["flow_x0"] = dc["x0"]
+
+    active_lines = [ln for idx, ln in enumerate(surviving) if idx not in consumed_ids]
+    ordered = _order_column_lines(active_lines, pw)
+
+    # Coalesce horizontal segments sitting on the same baseline within the same column
+    visual_lines: list[dict[str, Any]] = []
+    for ln in ordered:
+        if visual_lines:
+            prev = visual_lines[-1]
+            min_lh = max(1.0, min(prev["lh"], ln["lh"]))
+            h_gap = ln["box_x0"] - prev["box_x1"]
+            if (
+                prev["col_id"] == ln["col_id"]
+                and abs(ln["line_y0"] - prev["line_y0"]) <= 0.38 * min_lh
+                and abs(ln["line_y1"] - prev["line_y1"]) <= 0.45 * min_lh
+                and h_gap >= -3.0
+            ):
+                sep = "" if (h_gap < 0.8 and prev["text"].endswith("-")) else " "
+                prev["text"] = f"{prev['text']}{sep}{ln['text']}".strip()
+                prev["box_x0"] = min(prev["box_x0"], ln["box_x0"])
+                prev["box_y0"] = min(prev["box_y0"], ln["box_y0"])
+                prev["box_x1"] = max(prev["box_x1"], ln["box_x1"])
+                prev["box_y1"] = max(prev["box_y1"], ln["box_y1"])
+                prev["line_y0"] = min(prev["line_y0"], ln["line_y0"])
+                prev["line_y1"] = max(prev["line_y1"], ln["line_y1"])
+                prev["max_size"] = max(prev["max_size"], ln["max_size"])
+                prev["is_mono"] = prev["is_mono"] and ln["is_mono"]
+                continue
+        visual_lines.append(dict(ln))
+
+    if not visual_lines:
+        return [], []
+
+    col_groups: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    for vl in visual_lines:
+        col_groups.setdefault(vl["col_id"], []).append(vl)
+
+    col_stats: dict[tuple[int, int], tuple[float, float, float]] = {}
+    for cid, grp in col_groups.items():
+        prose_grp = [g for g in grp if abs(g["size"] - body_size) <= 1.8 and not g["is_mono"]] or grp
+        xs = sorted(g["flow_x0"] for g in prose_grp)
+        x1s = sorted(g["box_x1"] for g in prose_grp)
+        col_left = xs[max(0, len(xs) // 10)]
+        near_min = [x for x in xs if x <= xs[0] + 3.0]
+        if len(near_min) >= 2:
+            col_left = sum(near_min) / len(near_min)
+        col_right = x1s[min(len(x1s) - 1, int(len(x1s) * 0.85))]
+        dys = sorted(
+            grp[k + 1]["line_y0"] - grp[k]["line_y0"]
+            for k in range(len(grp) - 1)
+            if 0.55 * body_lh <= (grp[k + 1]["line_y0"] - grp[k]["line_y0"]) <= 2.4 * body_lh
+            and abs(grp[k]["size"] - body_size) <= 1.8
+            and abs(grp[k + 1]["size"] - body_size) <= 1.8
+        )
+        if len(dys) >= 3:
+            base_dy = dys[len(dys) // 4]
+        elif dys:
+            base_dy = min(dys[0], 1.85 * body_lh)
+        else:
+            base_dy = 1.35 * body_lh
+        col_stats[cid] = (col_left, max(col_left + 20.0, col_right), base_dy)
+
+    indent_thresh = max(6.0, 0.65 * body_size)
+    paragraphs: list[dict[str, Any]] = []
+    for vl in visual_lines:
+        if not paragraphs:
+            p0 = dict(vl)
+            p0["n_lines"] = 1
+            p0["last_x0"] = vl["flow_x0"]
+            p0["last_x1"] = vl["box_x1"]
+            p0["last_y0"] = vl["line_y0"]
+            p0["last_y1"] = vl["line_y1"]
+            p0["last_lh"] = vl["lh"]
+            p0["last_text"] = vl["text"]
+            paragraphs.append(p0)
             continue
-        n_lines = max(1, len(lines))
-        raw.append(
-            {
-                "x0": float(x0),
-                "y0": float(y0),
-                "x1": float(x1),
-                "y1": float(y1),
-                "text": clean,
-                "line_h": max(1.0, (float(y1) - float(y0)) / n_lines),
-                "n_lines": n_lines,
-            }
+
+        prev = paragraphs[-1]
+        col_left, col_right, base_dy = col_stats[vl["col_id"]]
+        col_w = max(20.0, col_right - col_left)
+        dy = vl["line_y0"] - prev["last_y0"]
+        v_gap = vl["line_y0"] - prev["last_y1"]
+        min_sz = max(1.0, min(prev["size"], vl["size"]))
+        max_sz = max(prev["size"], vl["size"])
+
+        same_col = vl["col_id"] == prev["col_id"]
+        same_scale = (
+            max_sz <= 1.18 * min_sz
+            and prev["max_size"] < 1.25 * body_size
+            and vl["max_size"] < 1.25 * body_size
+        )
+        same_mono = prev["is_mono"] == vl["is_mono"]
+        max_dy = (1.42 * base_dy) if (prev["is_mono"] and vl["is_mono"]) else max(1.22 * base_dy, prev["last_lh"] + 2.2)
+        close_vert = -0.40 * min(prev["last_lh"], vl["lh"]) <= v_gap and dy <= max_dy
+
+        prev_ends_sent = bool(_SENT_END_RE.search(prev["last_text"]))
+        prev_ends_hyphen = prev["last_text"].endswith(("-", "\u00ad")) and not prev["last_text"].endswith(" -")
+        prev_reaches_right = prev["last_x1"] >= col_right - 0.10 * col_w
+        prev_short_right = prev["last_x1"] < col_right - 0.14 * col_w
+
+        dx_from_prev = vl["flow_x0"] - prev["last_x0"]
+        curr_indented_from_col = (vl["flow_x0"] - col_left) >= indent_thresh
+
+        hanging_wrap = (
+            dx_from_prev >= indent_thresh
+            and prev_reaches_right
+            and not prev_ends_sent
+            and (prev_ends_hyphen or vl["text"][:1].islower())
+        )
+        indented_new = False
+        if not prev["is_mono"] and not vl["is_mono"]:
+            if dx_from_prev >= indent_thresh and not hanging_wrap:
+                indented_new = True
+            elif (
+                curr_indented_from_col
+                and (vl["flow_x0"] - col_left) <= 2.4 * body_size
+                and prev["n_lines"] == 1
+                and prev_ends_sent
+                and (prev_short_right or vl["text"][:1] in "‘“\"'")
+            ):
+                indented_new = True
+            elif prev_short_right and prev_ends_sent and curr_indented_from_col:
+                indented_new = True
+            elif abs(dx_from_prev) > 0.08 * pw and not (
+                prev["n_lines"] == 1
+                and (prev["last_x0"] - col_left) >= indent_thresh
+                and abs(vl["flow_x0"] - col_left) < indent_thresh
+            ):
+                indented_new = True
+
+        bullet_new = not vl["is_mono"] and (
+            bool(_BULLET_GLYPH_RE.match(vl["text"]))
+            or (
+                bool(_LIST_ITEM_RE.match(vl["text"]))
+                and (prev_short_right or prev_ends_sent or prev["last_text"].endswith(":"))
+            )
         )
 
-    raw.sort(key=lambda r: (round(r["y0"] / 4.0), r["x0"]))
-
-    merged: list[dict[str, Any]] = []
-    for item in raw:
-        if not merged:
-            merged.append(dict(item))
-            continue
-        prev = merged[-1]
-        v_gap = item["y0"] - prev["y1"]
-        min_lh = max(1.0, min(prev["line_h"], item["line_h"]))
-        max_lh = max(prev["line_h"], item["line_h"])
-        horiz_overlap = min(prev["x1"], item["x1"]) - max(prev["x0"], item["x0"])
-        indented_new = (item["x0"] - prev["x0"]) > 0.025 * pw
-        same_font_scale = max_lh <= 1.35 * min_lh
-        if (
-            horiz_overlap > 0
-            and abs(item["x0"] - prev["x0"]) <= 0.08 * pw
-            and not indented_new
-            and same_font_scale
-            and -0.35 * min_lh <= v_gap <= 0.72 * min_lh
-        ):
-            if prev["text"].endswith("-") and not prev["text"].endswith(" -") and item["text"][:1].islower():
-                prev["text"] = prev["text"][:-1] + item["text"]
-            else:
-                prev["text"] = f"{prev['text']} {item['text']}"
-            prev["x0"] = min(prev["x0"], item["x0"])
-            prev["y0"] = min(prev["y0"], item["y0"])
-            prev["x1"] = max(prev["x1"], item["x1"])
-            prev["y1"] = max(prev["y1"], item["y1"])
-            prev["n_lines"] += item["n_lines"]
+        if same_col and same_scale and same_mono and close_vert and not indented_new and not bullet_new:
+            prev["text"] = _join_wrapped_lines(prev["text"], vl["text"], is_mono=prev["is_mono"])
+            prev["box_x0"] = min(prev["box_x0"], vl["box_x0"])
+            prev["box_y0"] = min(prev["box_y0"], vl["box_y0"])
+            prev["box_x1"] = max(prev["box_x1"], vl["box_x1"])
+            prev["box_y1"] = max(prev["box_y1"], vl["box_y1"])
+            prev["n_lines"] += 1
+            prev["last_x0"] = vl["flow_x0"]
+            prev["last_x1"] = vl["box_x1"]
+            prev["last_y0"] = vl["line_y0"]
+            prev["last_y1"] = vl["line_y1"]
+            prev["last_lh"] = vl["lh"]
+            prev["last_text"] = vl["text"]
         else:
-            merged.append(dict(item))
+            p_new = dict(vl)
+            p_new["n_lines"] = 1
+            p_new["last_x0"] = vl["flow_x0"]
+            p_new["last_x1"] = vl["box_x1"]
+            p_new["last_y0"] = vl["line_y0"]
+            p_new["last_y1"] = vl["line_y1"]
+            p_new["last_lh"] = vl["lh"]
+            p_new["last_text"] = vl["text"]
+            paragraphs.append(p_new)
 
     body_blocks: list[dict[str, Any]] = []
     clean_paragraphs: list[str] = []
-    for m in merged:
+    for m in paragraphs:
         txt = m["text"].strip()
-        ypct = m["y0"] / ph * 100.0
-        alpha = sum(1 for c in txt if c.isalpha())
-        if ypct < 10.0 and alpha >= 3 and txt.upper() == txt:
+        if not txt or re.fullmatch(r"[\d\s]+", txt):
             continue
-        if ypct >= 90.0 and (len(txt) < 35 or re.fullmatch(r"(?:page\s*)?[\divxlcdm.\-–—]+", txt, re.I)):
-            continue
-        if len(txt) >= 4 and not re.fullmatch(r"[\d\s]+", txt):
+        if len(txt) >= 3 or (len(txt) >= 2 and any(c.isalpha() for c in txt)):
             clean_paragraphs.append(txt)
         if len(txt) < 35:
             continue
-        # Exclude short standalone section/chapter headings without sentence punctuation from clickable body blocks
-        if len(txt) < 80 and not re.search(r"[.!?][”’\"'\)\]]*\s*$", txt):
+        is_heading = m["max_size"] >= 1.22 * body_size and m["n_lines"] <= 3
+        if is_heading or (len(txt) < 80 and not _SENT_END_RE.search(txt)):
             continue
         body_blocks.append(
             {
                 "idx": len(body_blocks),
                 "text": txt,
-                "x": round(max(0.0, min(100.0, m["x0"] / pw * 100.0)), 2),
-                "y": round(max(0.0, min(100.0, m["y0"] / ph * 100.0)), 2),
-                "w": round(max(1.0, min(100.0, (m["x1"] - m["x0"]) / pw * 100.0)), 2),
-                "h": round(max(0.8, min(100.0, (m["y1"] - m["y0"]) / ph * 100.0)), 2),
+                "x": round(max(0.0, min(100.0, m["box_x0"] / pw * 100.0)), 2),
+                "y": round(max(0.0, min(100.0, m["box_y0"] / ph * 100.0)), 2),
+                "w": round(max(1.0, min(100.0, (m["box_x1"] - m["box_x0"]) / pw * 100.0)), 2),
+                "h": round(max(0.8, min(100.0, (m["box_y1"] - m["box_y0"]) / ph * 100.0)), 2),
             }
         )
     return body_blocks, clean_paragraphs
@@ -385,9 +694,27 @@ class LibraryStore:
                 );
                 """
             )
+            if not any(row["name"] == "active" for row in con.execute("PRAGMA table_info(books)")):
+                con.execute("ALTER TABLE books ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+            self.has_search = chapter_search.initialize(con)
+            chapter_cols = {row["name"] for row in con.execute("PRAGMA table_info(chapters)")}
+            if "opened_at" not in chapter_cols:
+                con.execute("ALTER TABLE chapters ADD COLUMN opened_at TEXT")
+            con.execute("""CREATE TABLE IF NOT EXISTS bookmarks (
+                book_id TEXT PRIMARY KEY, chapter_id TEXT NOT NULL, page INTEGER NOT NULL,
+                block_idx INTEGER NOT NULL, passage TEXT NOT NULL
+            )""")
             recall_cols = {row["name"] for row in con.execute("PRAGMA table_info(recalls)").fetchall()}
             if "echo_json" not in recall_cols:
                 con.execute("ALTER TABLE recalls ADD COLUMN echo_json TEXT DEFAULT ''")
+            if "start_page" not in recall_cols:
+                con.execute("ALTER TABLE recalls ADD COLUMN start_page INTEGER")
+            if "end_page" not in recall_cols:
+                con.execute("ALTER TABLE recalls ADD COLUMN end_page INTEGER")
+
+    def page_counts(self, book_id):
+        with self._conn() as con:
+            return chapter_search.word_counts(con, book_id)
 
     def count_books(self) -> int:
         with self._conn() as con:
@@ -403,19 +730,6 @@ class LibraryStore:
                 pages = len(doc)
                 if pages < 4:
                     return None
-                toc = doc.get_toc()
-                meta = doc.metadata or {}
-                meta_title = (meta.get("title") or "").strip()
-                meta_author = (meta.get("author") or "").strip()
-                probe_n = min(10, pages)
-                chunks: list[str] = []
-                total_chars = 0
-                for i in range(probe_n):
-                    txt = " ".join(doc[i].get_text("text").split())
-                    total_chars += len(txt)
-                    if txt:
-                        chunks.append(f"[p.{i + 1}] {txt[:420]}")
-                avg_chars = total_chars // max(1, probe_n)
                 # Render crisp page-1 cover thumbnail immediately (fast ~18ms)
                 bid = _short_id(path)
                 cover_path = self.covers_dir / f"{bid}.jpg"
@@ -425,30 +739,15 @@ class LibraryStore:
                     if im.width > 360:
                         im = im.resize((360, int(im.height * 360 / im.width)), Image.Resampling.LANCZOS)
                     im.save(cover_path, format="JPEG", quality=84, optimize=True)
-                fn_title = _clean_filename_title(path.name)
-                if _is_meaningful_meta_title(meta_title) and (
-                    " " in meta_title or len(fn_title.split()) < 2 or not _is_meaningful_meta_title(fn_title)
-                ):
-                    title = meta_title
-                else:
-                    cover_t = _extract_cover_title_from_page(doc[0])
-                    title = cover_t if _is_meaningful_meta_title(cover_t) else fn_title
+                signals = tr.extract_pdf_signals(doc, path)
                 return {
                     "id": bid,
                     "path": str(path.resolve()),
                     "filename": path.name,
                     "sha256_head": _sha256_head(path),
-                    "title": title,
-                    "author": meta_author[:80],
-                    "pages": pages,
                     "size_mb": size_mb,
-                    "avg_chars": avg_chars,
-                    "needs_ocr": avg_chars < 65,
-                    "meta_title": meta_title,
-                    "toc_raw": toc,
-                    "toc_preview": [f"L{lvl} p.{pg}: {t}" for lvl, t, pg in toc[:16]],
-                    "front_digest": "\n".join(chunks)[:1800],
                     "source_root": source_root,
+                    **signals,
                 }
         except Exception:
             return None
@@ -468,9 +767,9 @@ class LibraryStore:
             kept.append(ln)
         joined = " ".join(kept or lines)
         joined = re.sub(r"\s+", " ", joined).strip()
-        if len(joined) <= 220:
+        if len(joined) <= 560:
             return joined
-        cut = joined[:220].rsplit(" ", 1)[0].rstrip(" ,;:-")
+        cut = joined[:560].rsplit(" ", 1)[0].rstrip(" ,;:-")
         return cut + "…"
 
     def _estimate_reading_minutes(self, doc: fitz.Document, start_p: int, end_p: int) -> int:
@@ -512,14 +811,21 @@ class LibraryStore:
 
             # 1. Embedded PDF TOC
             if toc_raw:
-                l1 = [(t, p) for lvl, t, p in toc_raw if lvl == 1 and 1 <= p <= n_pages]
-                l2 = [(t, p) for lvl, t, p in toc_raw if lvl == 2 and 1 <= p <= n_pages]
-                entries = l1 if len(l1) >= 2 else (l2 if len(l2) >= 2 else [(t, p) for _, t, p in toc_raw if 1 <= p <= n_pages])
-                filtered = []
-                for title, p in entries:
-                    ct = " ".join(str(title).split())
-                    if len(ct) >= 2 and not SKIP_TOC_RE.match(ct):
-                        filtered.append((ct[:96], int(p)))
+                levels = {}
+                for level, title, page in toc_raw:
+                    title = " ".join(str(title).split())
+                    if 1 <= page <= n_pages and len(title) >= 2 and not SKIP_TOC_RE.match(title):
+                        levels.setdefault(level, []).append((title[:96], int(page)))
+                # Some publishers put the book or volume at level 1 and chapters beneath it.
+                entries = levels.get(1, [])
+                if len(entries) < 2 or all(re.match(r"^(volume|part|book)\s+[ivxlcdm0-9]+\b", t, re.I) for t, _ in entries):
+                    entries = next((levels[l] for l in sorted(levels) if l > 1 and len(levels[l]) >= 2), entries)
+                # Multiple destinations on the same printed page form one reading unit.
+                filtered = [(t, p) for p, t in sorted({p: t for t, p in reversed(entries)}.items())]
+                titles = [t for t, _ in filtered]
+                if len(set(titles)) < len(titles):
+                    repeated = {t for t in set(titles) if titles.count(t) > 1}
+                    filtered = [(f"{t} · p. {p}" if t in repeated else t, p) for t, p in filtered]
                 for i, (ct, sp) in enumerate(filtered):
                     ep = filtered[i + 1][1] - 1 if i + 1 < len(filtered) else n_pages
                     ep = max(sp, min(n_pages, ep))
@@ -623,7 +929,7 @@ class LibraryStore:
                     part_no += 1
 
         out = []
-        for idx, ch in enumerate(chapters[:40]):
+        for idx, ch in enumerate(chapters):
             out.append({"id": f"{book_id}_c{idx + 1:02d}", "book_id": book_id, "idx": idx + 1, **ch})
         return out
 
@@ -682,29 +988,20 @@ class LibraryStore:
                 continue
             probed.append(pr)
 
-        # Preserve progress & scheduled reviews on any book that still exists in the newly scanned folder set
-        if clear_existing:
-            keep_ids = {pr["id"] for pr in probed}
-            with self._conn() as con:
-                if keep_ids:
-                    placeholders = ",".join("?" for _ in keep_ids)
-                    con.execute(f"DELETE FROM chapters WHERE book_id NOT IN ({placeholders})", tuple(keep_ids))
-                    con.execute(f"DELETE FROM books WHERE id NOT IN ({placeholders})", tuple(keep_ids))
-                else:
-                    con.execute("DELETE FROM chapters")
-                    con.execute("DELETE FROM books")
-
         await emit(f"Probed {len(probed)} PDFs locally in {time.perf_counter() - t0:.2f}s (zero files moved).")
 
-        # 2. Exact duplicate detection via sha256_head
-        seen_hashes: dict[str, str] = {}
-        for pr in probed:
-            h = pr["sha256_head"]
-            if h in seen_hashes:
-                pr["duplicate_of"] = seen_hashes[h]
-            else:
-                seen_hashes[h] = pr["id"]
-                pr["duplicate_of"] = None
+        # 2. Exact & near-duplicate detection with canonical selection (prefers active progress, digital copy, clean filename, TOC)
+        with self._conn() as con:
+            pref_rows = con.execute(
+                """
+                SELECT DISTINCT b.id FROM books b
+                LEFT JOIN chapters c ON c.book_id = b.id
+                WHERE b.user_override IS NOT NULL OR b.ocr_done = 1 OR b.last_opened_at IS NOT NULL
+                   OR c.last_read_page > 0 OR c.completed_at IS NOT NULL
+                """
+            ).fetchall()
+            preferred_ids = {str(r["id"]) for r in pref_rows}
+        tr.assign_duplicates(probed, preferred_ids=preferred_ids)
 
         # 3. Batched Sarvam Prism triage (10 PDFs x 3 decisions per call, 0 output tokens!)
         prism_ms = 0
@@ -725,13 +1022,15 @@ class LibraryStore:
                             pr.update(_offline_triage(pr))
                             mode = "offline"
 
-                # Never hide zero-text scanned PDFs as nonbook_noise before Document AI has read them
+                # Preserve ambiguous portrait zero-text scanned PDFs for Document AI OCR
                 for pr in non_dupes:
                     if pr["needs_ocr"] and not pr.get("is_book"):
-                        pr["is_book"] = True
-                        pr["is_book_prob"] = max(float(pr.get("is_book_prob") or 0.0), 0.65)
-                        if pr.get("shelf") in ("nonbook_noise", "academic_paper"):
-                            pr["shelf"] = "philosophy_mind" if "focus" in pr["filename"].lower() else "fiction_narrative"
+                        off_scan = _offline_triage(pr)
+                        if off_scan["is_book"]:
+                            pr["is_book"] = True
+                            pr["is_book_prob"] = max(float(pr.get("is_book_prob") or 0.0), off_scan["is_book_prob"])
+                            if pr.get("shelf") in ("nonbook_noise", "academic_paper"):
+                                pr["shelf"] = off_scan["shelf"]
 
                 # Recover titles/chapters via Sarvam 105B for up to 8 digital books missing embedded TOC
                 no_toc_books = [pr for pr in non_dupes if pr.get("is_book") and not pr["toc_raw"] and not pr["needs_ocr"]][:8]
@@ -742,7 +1041,7 @@ class LibraryStore:
                             toc_res = await sarvam.extract_toc(http, pr["front_digest"])
                             if not _is_meaningful_meta_title(pr["meta_title"]) and _is_meaningful_meta_title(toc_res.get("title") or ""):
                                 pr["title"] = toc_res["title"].strip()[:100]
-                            if toc_res.get("author"):
+                            if toc_res.get("author") and tr.is_meaningful_author(str(toc_res["author"])):
                                 pr["author"] = str(toc_res["author"]).strip()[:80]
                             pr["extracted_chapters"] = toc_res.get("chapters") or []
                         except Exception:
@@ -764,6 +1063,10 @@ class LibraryStore:
         # 4. Persist books & chapters in SQLite
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         with self._conn() as con:
+            # Switching folders archives the old shelf in the same transaction.
+            # A cancelled scan must leave the existing library intact.
+            if clear_existing:
+                con.execute("UPDATE books SET active = 0")
             for pr in probed:
                 existing = con.execute("SELECT user_override, ocr_done, front_digest, title FROM books WHERE id = ?", (pr["id"],)).fetchone()
                 user_override = existing["user_override"] if existing else None
@@ -778,7 +1081,7 @@ class LibraryStore:
                         duplicate_of, front_digest, toc_json, source_root, created_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
-                        title=excluded.title, author=excluded.author, pages=excluded.pages,
+                        active=1, title=excluded.title, author=excluded.author, pages=excluded.pages,
                         size_mb=excluded.size_mb, avg_chars=excluded.avg_chars, needs_ocr=excluded.needs_ocr,
                         is_book=excluded.is_book, is_book_prob=excluded.is_book_prob,
                         shelf=excluded.shelf, cognitive_load=excluded.cognitive_load,
@@ -811,14 +1114,23 @@ class LibraryStore:
                 )
                 # Preserve reading progress on chapters if already indexed
                 has_ch = con.execute("SELECT COUNT(*) FROM chapters WHERE book_id = ?", (pr["id"],)).fetchone()[0]
-                if not has_ch and not pr["duplicate_of"]:
+                if pr["duplicate_of"]:
+                    continue
+                # Earlier versions stopped at chapter 40. Only append a missing
+                # tail on rescan when all existing page ranges still agree.
+                if has_ch in (0, 40):
                     chs = self._build_chapters_for_doc(
                         pr["id"],
                         Path(pr["path"]),
                         pr["toc_raw"],
                         pr.get("extracted_chapters"),
                     )
-                    for ch in chs:
+                    if has_ch:
+                        old = con.execute("SELECT start_page, end_page FROM chapters WHERE book_id=? ORDER BY idx",
+                                          (pr["id"],)).fetchall()
+                        if [tuple(r) for r in old] != [(c["start_page"], c["end_page"]) for c in chs[:has_ch]]:
+                            chs = []
+                    for ch in chs[has_ch:]:
                         con.execute(
                             """
                             INSERT OR REPLACE INTO chapters (
@@ -837,6 +1149,11 @@ class LibraryStore:
                                 ch["snippet"],
                             ),
                         )
+
+                if pr["is_book"] and not pr["needs_ocr"]:
+                    indexed = con.execute("SELECT 1 FROM page_counts WHERE book=?", (pr["id"],)).fetchone()
+                    if not indexed:
+                        chapter_search.index_book(con, pr["id"], pr["path"], self.has_search)
 
         books_found = sum(1 for pr in non_dupes if pr["is_book"])
         filtered_out = sum(1 for pr in non_dupes if not pr["is_book"])
@@ -871,7 +1188,17 @@ class LibraryStore:
         uploads_dir = self.data_dir / "uploads"
         uploads_dir.mkdir(parents=True, exist_ok=True)
         safe_stem = _slugify(Path(filename or "uploaded_book").stem)[:64] or "uploaded_book"
-        digest = hashlib.sha256(pdf_bytes[:65536]).hexdigest()[:8]
+        # Match private uploads only. Bundled demo copies have a different lifecycle.
+        digest = hashlib.sha256(pdf_bytes).hexdigest()[:20]
+        with self._conn() as con:
+            prior = con.execute(
+                "SELECT id FROM books WHERE source_root = ? AND sha256_head = ?",
+                (str(uploads_dir), digest),
+            ).fetchone()
+            if prior:
+                con.execute("UPDATE books SET active = 1 WHERE id = ?", (prior["id"],))
+        if prior:
+            return {"book": self.get_book(prior["id"]), "mode": "duplicate"}
         dest = uploads_dir / f"{safe_stem}_{digest}.pdf"
         dest.write_bytes(pdf_bytes)
 
@@ -880,13 +1207,18 @@ class LibraryStore:
             dest.unlink(missing_ok=True)
             raise ValueError("PDF must have at least 4 readable, unencrypted pages.")
 
+        probe["filename"] = filename or dest.name
+        mode = "offline"
+        extracted = []
         if sarvam:
             async with httpx.AsyncClient(timeout=60.0) as http:
-                tri = await sarvam.triage_batch(http, [probe])
-                t_item = tri["items"][0]
-                probe.update(t_item)
-                extracted: list[dict[str, Any]] = []
-                if not probe["toc_raw"] and not probe["needs_ocr"]:
+                try:
+                    tri = await sarvam.triage_batch(http, [probe])
+                    probe.update(tri["items"][0])
+                    mode = "live"
+                except (sv.SarvamAPIError, httpx.HTTPError):
+                    pass
+                if mode == "live" and probe["is_book"] and not probe["toc_raw"] and not probe["needs_ocr"]:
                     try:
                         with fitz.open(dest) as doc:
                             pages_txt = [
@@ -899,13 +1231,10 @@ class LibraryStore:
                             probe["title"] = str(toc_res["title"])[:100]
                         if toc_res.get("author") and not probe["author"]:
                             probe["author"] = str(toc_res["author"])[:80]
-                    except Exception:
-                        extracted = []
-            mode = "live"
-        else:
+                    except (sv.SarvamAPIError, httpx.HTTPError):
+                        pass
+        if mode == "offline":
             probe.update(_offline_triage(probe))
-            extracted = []
-            mode = "offline"
 
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         with self._conn() as con:
@@ -915,13 +1244,13 @@ class LibraryStore:
                     id, path, filename, sha256_head, title, author, pages, size_mb,
                     avg_chars, needs_ocr, ocr_done, is_book, is_book_prob, user_override,
                     shelf, cognitive_load, duplicate_of, front_digest, toc_json, source_root, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'book', ?, ?, NULL, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, ?)
                 """,
                 (
                     probe["id"],
                     probe["path"],
                     filename or dest.name,
-                    probe["sha256_head"],
+                    digest,
                     probe["title"],
                     probe["author"],
                     probe["pages"],
@@ -930,7 +1259,7 @@ class LibraryStore:
                     1 if probe["needs_ocr"] else 0,
                     1 if probe["is_book"] else 0,
                     probe["is_book_prob"],
-                    probe["shelf"] if probe["shelf"] != "nonbook_noise" else "fiction_narrative",
+                    probe["shelf"],
                     probe["cognitive_load"],
                     probe["front_digest"],
                     json.dumps(probe["toc_preview"]),
@@ -959,6 +1288,8 @@ class LibraryStore:
                         ch["snippet"],
                     ),
                 )
+            if probe["is_book"] and not probe["needs_ocr"]:
+                chapter_search.index_book(con, probe["id"], str(dest), self.has_search)
         return {
             "book": self.get_book(probe["id"]),
             "mode": mode,
@@ -1027,7 +1358,12 @@ class LibraryStore:
                 ),
             )
             extracted = toc_res.get("chapters") or []
-            if extracted:
+            has_history = con.execute(
+                """SELECT 1 FROM chapters WHERE book_id = ?
+                   AND (last_read_page > 0 OR completed_at IS NOT NULL OR next_review_at IS NOT NULL) LIMIT 1""",
+                (book_id,),
+            ).fetchone()
+            if extracted and not has_history:
                 con.execute("DELETE FROM chapters WHERE book_id = ?", (book_id,))
                 chs = self._build_chapters_for_doc(book_id, path, [], extracted)
                 for ch in chs:
@@ -1045,28 +1381,49 @@ class LibraryStore:
             "chars_recovered": len(md),
         }
 
+    @staticmethod
+    def _summarize_book_chapters(chapters: list[dict[str, Any]]) -> dict[str, Any]:
+        unfinished = [c for c in chapters if not c["completed_at"]]
+        last_finish = max((c["completed_at"] or "" for c in chapters), default="")
+        # After finishing, return to the earliest unfinished chapter until another is opened.
+        next_ch = max(unfinished, key=lambda c: max(last_finish, c["opened_at"] or ""), default=None)
+        remaining = 0.0
+        for ch in unfinished:
+            span = ch["end_page"] - ch["start_page"] + 1
+            pages_left = ch["end_page"] - max(ch["start_page"], ch["last_read_page"]) + 1
+            remaining += ch["est_min"] * pages_left / span
+        return {
+            "chapter_count": len(chapters),
+            "completed_chapters": len(chapters) - len(unfinished),
+            "remaining_minutes": math.ceil(remaining),
+            "next_chapter_id": next_ch["id"] if next_ch else None,
+            "min_est": min((c["est_min"] for c in chapters), default=10),
+            "max_est": max((c["est_min"] for c in chapters), default=20),
+        }
+
     def get_library_state(self) -> dict[str, Any]:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         with self._conn() as con:
-            rows = [dict(r) for r in con.execute("SELECT * FROM books ORDER BY is_book DESC, cognitive_load ASC, title ASC").fetchall()]
-            ch_counts = {
-                r["book_id"]: dict(r)
-                for r in con.execute(
-                    """
-                    SELECT book_id, COUNT(*) AS chapter_count,
-                           MIN(est_min) AS min_est, MAX(est_min) AS max_est,
-                           SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END) AS completed_chapters
-                    FROM chapters GROUP BY book_id
-                    """
-                ).fetchall()
-            }
+            rows = [dict(r) for r in con.execute("SELECT * FROM books WHERE active = 1 ORDER BY is_book DESC, cognitive_load ASC, title ASC").fetchall()]
+            chapters_by_book = {}
+            for c in con.execute("""
+                SELECT id, book_id, idx, title, start_page, end_page, est_min, completed_at,
+                       last_read_page, opened_at, substr(snippet, 1, 150) AS opening FROM chapters WHERE book_id IN (SELECT id FROM books WHERE active = 1) ORDER BY idx
+            """):
+                chapters_by_book.setdefault(c["book_id"], []).append(dict(c))
+            bookmarks = {r["book_id"]: dict(r) for r in con.execute(
+                "SELECT m.* FROM bookmarks m JOIN chapters c ON m.chapter_id = c.id"
+            )}
             due_rows = [
                 dict(r)
                 for r in con.execute(
                     """
-                    SELECT c.id AS chapter_id, c.book_id, c.title AS chapter_title, c.start_page, c.end_page,
+                    SELECT c.id AS chapter_id, c.book_id, c.idx, c.title AS chapter_title,
+                           COALESCE(r.start_page, c.start_page) AS start_page,
+                           COALESCE(r.end_page, c.end_page) AS end_page,
                            c.est_min, c.next_review_at, c.last_recall_score, b.title AS book_title, b.shelf
-                    FROM chapters c JOIN books b ON b.id = c.book_id
+                    FROM chapters c JOIN books b ON b.id = c.book_id AND b.active = 1
+                    LEFT JOIN recalls r ON r.id = (SELECT MAX(id) FROM recalls WHERE chapter_id = c.id)
                     WHERE c.next_review_at IS NOT NULL AND c.next_review_at <= ?
                     ORDER BY c.next_review_at ASC
                     """,
@@ -1077,9 +1434,11 @@ class LibraryStore:
                 dict(r)
                 for r in con.execute(
                     """
-                    SELECT r.*, b.title AS book_title, c.title AS chapter_title, c.start_page, c.end_page
+                    SELECT COALESCE(r.start_page, c.start_page) AS start_page,
+                           COALESCE(r.end_page, c.end_page) AS end_page,
+                           r.*, b.title AS book_title, c.title AS chapter_title
                     FROM recalls r
-                    JOIN books b ON b.id = r.book_id
+                    JOIN books b ON b.id = r.book_id AND b.active = 1
                     JOIN chapters c ON c.id = r.chapter_id
                     ORDER BY r.id DESC LIMIT 20
                     """
@@ -1092,11 +1451,9 @@ class LibraryStore:
         shelves: dict[str, int] = {}
 
         for r in rows:
-            cc = ch_counts.get(r["id"]) or {}
-            r["chapter_count"] = int(cc.get("chapter_count") or 0)
-            r["completed_chapters"] = int(cc.get("completed_chapters") or 0)
-            r["min_est"] = int(cc.get("min_est") or 10)
-            r["max_est"] = int(cc.get("max_est") or 20)
+            r.update(self._summarize_book_chapters(chapters_by_book.get(r["id"], [])))
+            r["bookmark"] = bookmarks.get(r["id"])
+            r["sample"] = Path(r["source_root"]) == Path(__file__).resolve().parent / "demo_library"
             r["cover_url"] = f"/api/books/{r['id']}/cover"
             r["shelf_label"] = sv.SHELF_LABELS.get(r["shelf"], r["shelf"])
             eff_is_book = (r["user_override"] == "book") or (r["user_override"] is None and bool(r["is_book"]))
@@ -1128,75 +1485,34 @@ class LibraryStore:
             )
         )
 
-        # Pick a smart featured chapter ("tomorrow" loop: due review -> in-progress chapter -> best digital opener)
-        featured: dict[str, Any] | None = None
-        if due_rows:
-            d0 = due_rows[0]
-            b_match = next((b for b in books if b["id"] == d0["book_id"]), None)
-            if b_match:
-                featured = {
-                    "mode": "due",
-                    "pick": {
-                        "id": d0["chapter_id"],
-                        "book_id": d0["book_id"],
-                        "idx": 1,
-                        "title": d0["chapter_title"],
-                        "start_page": d0["start_page"],
-                        "end_page": d0["end_page"],
-                        "est_min": 3,
-                        "book_title": d0["book_title"],
-                        "author": b_match.get("author") or "",
-                        "cover_url": b_match["cover_url"],
-                        "shelf_label": b_match["shelf_label"],
-                        "last_read_page": d0["start_page"],
-                    },
-                    "alts": [],
-                    "chapter_count": b_match.get("chapter_count") or 1,
-                }
-        if not featured and books:
-            cand_books = sorted(
-                books,
-                key=lambda b: (
-                    1 if not (b.get("needs_ocr") and not b.get("ocr_done")) else 0,
-                    1 if b.get("last_opened_at") else 0,
-                    b.get("last_opened_at") or "",
-                    int(b.get("chapter_count") or 0),
-                ),
-                reverse=True,
-            )
-            with self._conn() as con:
-                for fb in cand_books[:4]:
-                    f_chs = [
-                        dict(c)
-                        for c in con.execute(
-                            "SELECT * FROM chapters WHERE book_id = ? ORDER BY idx ASC",
-                            (fb["id"],),
-                        ).fetchall()
-                    ]
-                    if f_chs:
-                        in_prog = next(
-                            (c for c in f_chs if int(c.get("last_read_page") or 0) > 0 and not c.get("completed_at")),
-                            None,
-                        )
-                        next_unread = next((c for c in f_chs if not c.get("completed_at")), None)
-                        pick = dict(in_prog or next_unread or f_chs[0])
-                        pick["book_title"] = fb["title"]
-                        pick["author"] = fb["author"]
-                        pick["cover_url"] = fb["cover_url"]
-                        pick["shelf_label"] = fb["shelf_label"]
-                        alts = []
-                        for a in [c for c in f_chs if c["id"] != pick["id"]][:2]:
-                            a_copy = dict(a)
-                            a_copy["book_title"] = fb["title"]
-                            a_copy["cover_url"] = fb["cover_url"]
-                            alts.append(a_copy)
-                        featured = {
-                            "mode": "continue" if in_prog else "pick",
-                            "pick": pick,
-                            "alts": alts,
-                            "chapter_count": len(f_chs),
-                        }
-                        break
+        # Keep a reader's place even when a memory check is due.
+        visible = {b["id"] for b in books}
+        due_rows = [d for d in due_rows if d["book_id"] in visible]
+        featured = None
+        book = max(
+            (b for b in books if b["next_chapter_id"]),
+            key=lambda b: (b["last_opened_at"] or (b["created_at"] if not b["sample"] else ""), not (b["needs_ocr"] and not b["ocr_done"]), b["chapter_count"]),
+            default=None,
+        )
+        if book:
+            chapters = chapters_by_book[book["id"]]
+            pick = next(c for c in chapters if c["id"] == book["next_chapter_id"])
+            if pick["last_read_page"]:
+                pages = pick["end_page"] - pick["start_page"] + 1
+                left = pick["end_page"] - pick["last_read_page"] + 1
+                pick["est_min"] = max(1, math.ceil(pick["est_min"] * left / pages))
+            resumed = pick["last_read_page"] and (pick["last_read_page"] > pick["start_page"] or pick["start_page"] == pick["end_page"])
+            featured = {"mode": "continue" if resumed else "pick", "pick": pick, "alts": []}
+        elif due_rows:
+            due = due_rows[0]
+            book = next(b for b in books if b["id"] == due["book_id"])
+            pick = dict(id=due["chapter_id"], book_id=book["id"], idx=due["idx"], title=due["chapter_title"],
+                        start_page=due["start_page"], end_page=due["end_page"], est_min=1)
+            featured = {"mode": "due", "pick": pick, "alts": []}
+        if featured:
+            featured["chapter_count"] = book["chapter_count"]
+            pick.update(book_title=book["title"], author=book["author"], cover_url=book["cover_url"],
+                        shelf_label=book["shelf_label"])
 
         return {
             "books": books,
@@ -1214,7 +1530,7 @@ class LibraryStore:
 
     def get_book(self, book_id: str) -> dict[str, Any] | None:
         with self._conn() as con:
-            row = con.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+            row = con.execute("SELECT * FROM books WHERE id = ? AND active = 1", (book_id,)).fetchone()
             if not row:
                 return None
             book = dict(row)
@@ -1224,6 +1540,7 @@ class LibraryStore:
                 dict(c)
                 for c in con.execute("SELECT * FROM chapters WHERE book_id = ? ORDER BY idx ASC", (book_id,)).fetchall()
             ]
+            book.update(self._summarize_book_chapters(chs))
             book["chapters"] = chs
             return book
 
@@ -1247,9 +1564,56 @@ class LibraryStore:
         clamped = max(int(ch["start_page"]), min(int(ch["end_page"]), int(page)))
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         with self._conn() as con:
-            con.execute("UPDATE chapters SET last_read_page = ? WHERE id = ?", (clamped, chapter_id))
+            con.execute("UPDATE chapters SET last_read_page = ?, opened_at = ? WHERE id = ?", (clamped, now_iso, chapter_id))
             con.execute("UPDATE books SET last_opened_at = ? WHERE id = ?", (now_iso, ch["book_id"]))
         return {"chapter_id": chapter_id, "last_read_page": clamped}
+
+    def finish_chapter(self, chapter_id: str) -> dict[str, Any]:
+        with self._conn() as con:
+            row = con.execute(
+                "SELECT book_id, completed_at, last_read_page, end_page FROM chapters WHERE id = ?",
+                (chapter_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Chapter not found.")
+            if not row["completed_at"] or row["last_read_page"] != row["end_page"]:
+                now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+                con.execute(
+                    "UPDATE chapters SET completed_at = COALESCE(completed_at, ?), last_read_page = end_page WHERE id = ?",
+                    (now_iso, chapter_id),
+                )
+                con.execute("UPDATE books SET last_opened_at = ? WHERE id = ?", (now_iso, row["book_id"]))
+        return self.get_library_state()
+
+    def reopen_chapter(self, chapter_id: str) -> dict[str, Any]:
+        with self._conn() as con:
+            row = con.execute(
+                """SELECT c.book_id, c.completed_at FROM chapters c JOIN books b ON b.id = c.book_id AND b.active = 1
+                   WHERE c.id = ?""", (chapter_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Chapter not found.")
+            if row["completed_at"]:
+                now = dt.datetime.now(dt.timezone.utc).isoformat()
+                con.execute("UPDATE chapters SET completed_at = NULL, opened_at = ? WHERE id = ?", (now, chapter_id))
+                con.execute("UPDATE books SET last_opened_at = ? WHERE id = ?", (now, row["book_id"]))
+        return self.get_library_state()
+
+    def bookmark(self, chapter_id: str, page: int, block_idx: int | None) -> dict[str, Any]:
+        ch = self.get_chapter(chapter_id)
+        if not ch or not ch["start_page"] <= page <= ch["end_page"]:
+            raise ValueError("Page outside this chapter.")
+        with self._conn() as con:
+            if block_idx is None:
+                con.execute("DELETE FROM bookmarks WHERE book_id = ?", (ch["book_id"],))
+            else:
+                with fitz.open(ch["book_path"]) as doc:
+                    blocks, _ = _extract_page_elements(doc[page - 1])
+                if not 0 <= block_idx < len(blocks):
+                    raise ValueError("Paragraph not found.")
+                con.execute("INSERT OR REPLACE INTO bookmarks VALUES (?, ?, ?, ?, ?)",
+                            (ch["book_id"], chapter_id, page, block_idx, blocks[block_idx]["text"]))
+        return self.get_library_state()
 
     def get_chapter_vocab(self, chapter: dict[str, Any]) -> list[str]:
         """Extract fast deterministic technical/proper-noun vocabulary hints for Sarvam Dictate without requiring recap first."""
@@ -1275,7 +1639,7 @@ class LibraryStore:
                 """
                 SELECT c.*, b.title AS book_title, b.author AS book_author, b.path AS book_path,
                        b.pages AS book_pages, b.shelf, b.cognitive_load, b.needs_ocr
-                FROM chapters c JOIN books b ON b.id = c.book_id
+                FROM chapters c JOIN books b ON b.id = c.book_id AND b.active = 1
                 WHERE c.id = ?
                 """,
                 (chapter_id,),
@@ -1313,200 +1677,174 @@ class LibraryStore:
         raw_quote: str,
         claimed_page: int,
     ) -> tuple[str, int, list[dict[str, float]], float]:
-        """Verify quote against actual PDF pages and return (verbatim_quote, page, highlight_rects_pct, focus_y_pct)."""
-        start_p = int(chapter["start_page"])
-        end_p = int(chapter["end_page"])
-        safe_page = max(start_p, min(end_p, int(claimed_page or start_p)))
-        clean_q = " ".join((raw_quote or "").split()).strip('"“”')
-        if not clean_q:
-            return "", safe_page, [], 15.0
-        q_words = set(re.findall(r"[a-z0-9]{3,}", clean_q.lower()))
-        if not q_words:
-            return "", safe_page, [], 15.0
+        """Verify quote against actual PDF/OCR pages in chapter range and return (quote, page, rects_pct, focus_y)."""
+        import recall_verification as rv
 
-        best_score = 0.0
-        best_sent = clean_q
-        best_page = safe_page
-        rects_out: list[dict[str, float]] = []
-        focus_y = 15.0
-        try:
-            with fitz.open(chapter["book_path"]) as doc:
-                last = min(end_p, start_p + 11, len(doc))
-                for p in range(start_p, last + 1):
-                    full = " ".join(doc[p - 1].get_text("text").split())
-                    sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", full) if len(s.strip()) >= 28]
-                    for s in sents:
-                        s_clean = re.sub(r"^[A-Z0-9\s\-]{12,80}\s+(?=[A-Z][a-z])", "", s).strip()
-                        s_words = set(re.findall(r"[a-z0-9]{3,}", s_clean.lower()))
-                        if not s_words:
-                            continue
-                        overlap = len(q_words & s_words) / max(1, min(len(q_words), len(s_words)))
-                        if overlap > best_score:
-                            best_score = overlap
-                            best_sent = s_clean
-                            best_page = p
-
-                if best_score >= 0.45:
-                    best_sent = re.sub(r"\s+\d{1,4}$", "", best_sent).strip()
-                else:
-                    # Suppress unverifiable or hallucinated quotes instead of displaying fake source text
-                    return "", safe_page, [], 15.0
-
-                # Extract exact normalized line-by-line bounding boxes on best_page
-                if 1 <= best_page <= len(doc):
-                    pg = doc[best_page - 1]
-                    pw, ph = float(pg.rect.width or 1.0), float(pg.rect.height or 1.0)
-                    words = best_sent.split()
-                    found_rects: list[fitz.Rect] = []
-                    for i in range(0, len(words), 4):
-                        chunk = " ".join(words[i : i + 5]).strip(".,;:()\"'")
-                        if len(chunk) >= 8:
-                            found_rects.extend(pg.search_for(chunk))
-                    if not found_rects and len(best_sent) >= 12:
-                        found_rects.extend(pg.search_for(best_sent[:36]))
-                    by_line: dict[int, fitz.Rect] = {}
-                    for r in found_rects:
-                        ky = round(r.y0 / 6.0) * 6
-                        by_line[ky] = fitz.Rect(r) if ky not in by_line else (by_line[ky] | r)
-                    rects_out = [
-                        {
-                            "x": round(r.x0 / pw * 100.0, 2),
-                            "y": round(r.y0 / ph * 100.0, 2),
-                            "w": round((r.x1 - r.x0) / pw * 100.0, 2),
-                            "h": round((r.y1 - r.y0) / ph * 100.0, 2),
-                        }
-                        for _, r in sorted(by_line.items())
-                    ]
-                    if rects_out:
-                        focus_y = float(rects_out[0]["y"])
-        except Exception:
-            return "", safe_page, [], 15.0
-
-        return best_sent, best_page, rects_out, round(focus_y, 2)
+        return rv.ground_quote_and_page(chapter, raw_quote, claimed_page)
 
     def extract_chapter_text_tagged(self, chapter: dict[str, Any], max_pages: int = 12) -> str:
-        """Extract [Page N] tagged text across a chapter (preserves per-page Document AI headings for scanned chapters)."""
-        if chapter.get("reflow_md"):
-            md = chapter["reflow_md"]
-            chunks = re.split(r"(?m)^###\s+Page\s+(\d+)\s*$", md)
-            if len(chunks) >= 3:
-                parts = []
-                for i in range(1, len(chunks) - 1, 2):
-                    pno = chunks[i]
-                    body = " ".join(chunks[i + 1].split())
-                    if body:
-                        parts.append(f"[Page {pno}] {body[:1400]}")
-                if parts:
-                    return "\n\n".join(parts)
-            return f"[Page {chapter['start_page']}]\n{md}"
-        with fitz.open(chapter["book_path"]) as doc:
-            parts = []
-            end = min(chapter["end_page"], chapter["start_page"] + max_pages - 1, len(doc))
-            for p in range(chapter["start_page"], end + 1):
-                txt = " ".join(doc[p - 1].get_text("text").split())
-                if txt:
-                    parts.append(f"[Page {p}] {txt[:1400]}")
-            return "\n\n".join(parts)
+        """Extract bounded, evenly-sampled [Page N] text across a chapter (digital or OCR reflow)."""
+        import recall_verification as rv
+
+        return rv.extract_chapter_text_tagged(chapter, max_pages=max_pages)
 
     async def recommend_chapters(
         self,
         intent: str,
         sarvam: sv.SarvamClient | None = None,
         max_minutes: int | None = None,
+        wpm: int = 220,
     ) -> dict[str, Any]:
-        """Rank chapters across all active books in ONE single-pass Sarvam Prism choice call."""
-        if max_minutes is None:
-            m_time = re.search(r"\b(\d{1,2})\s*(?:min(?:ute)?s?|m)\b", intent, flags=re.I)
-            if m_time:
-                parsed_m = int(m_time.group(1))
-                if 3 <= parsed_m <= 60:
-                    max_minutes = parsed_m
+        """Rank chapters and fit consecutive whole-page sittings across active books (offline or single-pass Sarvam Prism)."""
+        import ranking as rk
+
+        t0 = time.perf_counter()
+        wpm = max(1, int(wpm or rk.WORDS_PER_MINUTE))
+        parsed = rk.parse_intent(intent, max_minutes=max_minutes)
+        max_minutes = parsed["budget_minutes"]
+
         with self._conn() as con:
             rows = [
                 dict(r)
                 for r in con.execute(
                     """
                     SELECT c.id, c.book_id, c.idx, c.title, c.start_page, c.end_page, c.est_min,
-                           c.snippet, c.completed_at, c.next_review_at,
-                           b.title AS book_title, b.author, b.shelf, b.cognitive_load
+                           c.snippet, c.completed_at, c.next_review_at, c.last_read_page, c.opened_at,
+                           b.path AS book_path, b.title AS book_title, b.author, b.shelf,
+                           b.cognitive_load, b.needs_ocr, b.ocr_done
                     FROM chapters c
                     JOIN books b ON b.id = c.book_id
                     WHERE b.duplicate_of IS NULL
+                      AND b.active = 1
                       AND ((b.user_override = 'book') OR (b.user_override IS NULL AND b.is_book = 1))
                     ORDER BY b.title ASC, c.idx ASC
                     """
                 ).fetchall()
             ]
-        if max_minutes:
-            narrowed = [r for r in rows if r["est_min"] <= max_minutes + 8]
-            if len(narrowed) >= 2:
-                rows = narrowed
-        if not re.search(r"\b(?:review|revisit|re-?read)(?:ing)?\b", intent, re.I):
+
+            counts_by_path = {}
+            for ch in rows:
+                path = ch["book_path"]
+                if path not in counts_by_path:
+                    counts_by_path[path] = dict(enumerate(chapter_search.word_counts(con, ch["book_id"]), 1))
+            if self.has_search:
+                chapter_search.find_matches(con, rows, parsed["topic_tokens"])
+
+        total_rows = len(rows)
+        rows = rk.annotate_progression(rows)
+
+        if not parsed["wants_review"]:
             unread = [r for r in rows if r["completed_at"] is None]
-            if len(unread) >= 2:
+            if unread:
                 rows = unread
-        # Ensure broad book diversity within the 200-option Prism cap
-        by_book: dict[str, list[dict[str, Any]]] = {}
-        for r in rows:
-            by_book.setdefault(r["book_id"], []).append(r)
-        pool: list[dict[str, Any]] = []
-        round_idx = 0
-        while len(pool) < 180:
-            added = False
-            for bid in sorted(by_book.keys()):
-                lst = by_book[bid]
-                if round_idx < len(lst):
-                    pool.append(lst[round_idx])
-                    added = True
-                    if len(pool) >= 180:
-                        break
-            if not added:
-                break
-            round_idx += 1
 
-        if not pool:
-            return {"picks": [], "pool_size": 0, "elapsed_ms": 0, "mode": "empty"}
+        rows, emptied_by_exclusion = rk.filter_exclusions(rows, parsed)
 
-        if sarvam and len(pool) >= 2:
-            async with httpx.AsyncClient(timeout=45.0) as http:
-                res = await sarvam.rank_chapters(http, intent, pool)
-                ranked = res["ranked"]
-                elapsed_ms = res["elapsed_ms"]
+        if not rows or (max_minutes is not None and max_minutes <= 0):
+            return {
+                "picks": [],
+                "max_minutes": max_minutes,
+                "reason": rk.build_empty_reason(
+                    total_rows=total_rows,
+                    emptied_by_exclusion=emptied_by_exclusion,
+                    max_minutes=max_minutes,
+                ),
+                "pool_size": 0,
+                "book_count": 0,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000),
+                "mode": "empty",
+            }
+
+        mode = "offline"
+        page_words_cache = counts_by_path
+        pool: dict[str, dict[str, Any]] = {c["id"]: c for c in rows}
+        fitted: dict[str, dict[str, Any]] = {}
+        ranked: list[tuple[str, float]] = []
+
+        if sarvam:
+            fitted = rk.select_prism_pool(
+                intent,
+                rows,
+                max_minutes=max_minutes,
+                wpm=wpm,
+                limit=180,
+                parsed=parsed,
+                page_words_cache=page_words_cache,
+            )
+            pool = fitted
+            if len(pool) >= 2:
+                try:
+                    async with httpx.AsyncClient(timeout=45.0) as http:
+                        res = await sarvam.rank_chapters(http, intent, list(pool.values()))
+                    ranked = res["ranked"]
+                    mode = "live"
+                except (sv.SarvamAPIError, httpx.HTTPError):
+                    pool = {c["id"]: c for c in rows}
+                    fitted = {}
+                    mode = "offline"
+            elif len(pool) == 1:
+                only_id = next(iter(pool))
+                ranked = [(only_id, 1.0)]
                 mode = "live"
-                # Generate one short intriguing curiosity hook for the winning chapter
-                top_hook = ""
-                if ranked and ranked[0][0] in {c["id"] for c in pool}:
-                    top_cand = next(c for c in pool if c["id"] == ranked[0][0])
-                    try:
-                        top_hook = await sarvam.chapter_hook(
-                            http, top_cand["book_title"], top_cand["title"], top_cand.get("snippet") or ""
-                        )
-                    except Exception:
-                        top_hook = ""
-        else:
-            ranked = _offline_rank_chapters(intent, pool)
-            elapsed_ms = 2
-            mode = "offline"
-            top_hook = ""
 
-        by_cid = {c["id"]: c for c in pool}
-        picks = []
-        for idx_p, (cid, prob) in enumerate(ranked[:4]):
-            if cid not in by_cid:
+        if mode == "offline" and pool:
+            ranked = _offline_rank_chapters(intent, list(pool.values()))
+
+        picks: list[dict[str, Any]] = []
+        for cid, prob in ranked:
+            if cid not in pool:
                 continue
-            ch = dict(by_cid[cid])
-            ch["match_prob"] = round(prob, 3)
+            ch = (
+                dict(fitted[cid])
+                if cid in fitted
+                else rk.fit_sitting(pool[cid], max_minutes, wpm, page_words_cache=page_words_cache)
+            )
+            if not ch:
+                continue
+            if ch.get("matched_page", 0) > ch["end_page"]:
+                ch.pop("matched_page")
+                ch.pop("matched_phrase")
+            ch["reason"] = rk.build_pick_reason(ch, parsed, max_minutes=max_minutes, wpm=wpm)
+            rk.strip_internal_fields(ch)
+            ch.pop("needs_ocr", None)
+            ch.pop("ocr_done", None)
+            ch.pop("opened_at", None)
+            ch["match_prob"] = round(float(prob), 3)
             ch["cover_url"] = f"/api/books/{ch['book_id']}/cover"
             ch["shelf_label"] = sv.SHELF_LABELS.get(ch["shelf"], ch["shelf"])
-            if idx_p == 0 and top_hook:
-                ch["hook"] = top_hook
             picks.append(ch)
+            if len(picks) == 4:
+                break
+
+        if mode == "live" and picks and hasattr(sarvam, "chapter_hook"):
+            winner = picks[0]
+            try:
+                async with httpx.AsyncClient(timeout=7.0) as http:
+                    hook = await sarvam.chapter_hook(
+                        http, winner["book_title"], winner["title"], winner.get("snippet") or ""
+                    )
+                if hook:
+                    winner["hook"] = hook
+            except (sv.SarvamAPIError, httpx.HTTPError):
+                pass
+
+        empty_reason = (
+            None
+            if picks
+            else rk.build_empty_reason(
+                total_rows=total_rows,
+                emptied_by_exclusion=emptied_by_exclusion,
+                max_minutes=max_minutes,
+            )
+        )
         return {
             "picks": picks,
+            "max_minutes": max_minutes,
+            "reason": empty_reason,
             "pool_size": len(pool),
-            "book_count": len(by_book),
-            "elapsed_ms": elapsed_ms,
-            "mode": mode,
+            "book_count": len({c["book_id"] for c in pool.values()}),
+            "elapsed_ms": max(1, round((time.perf_counter() - t0) * 1000)) if picks else round((time.perf_counter() - t0) * 1000),
+            "mode": mode if picks else "empty",
         }
 
     async def get_chapter_reflow(self, chapter_id: str, sarvam: sv.SarvamClient | None = None) -> dict[str, Any]:
@@ -1564,10 +1902,14 @@ class LibraryStore:
         if page < 1 or page > book_pages:
             raise ValueError(f"Page {page} is out of range (1..{book_pages}).")
 
-        cached_page = _extract_page_from_reflow_md(ch.get("reflow_md") or "", page)
+        cached_page = _STRIP_GLYPHS_RE.sub("", _extract_page_from_reflow_md(ch.get("reflow_md") or "", page)).strip()
         with fitz.open(ch["book_path"]) as doc:
-            _, clean_paras = _extract_page_elements(doc[page - 1])
-            if sum(len(p) for p in clean_paras) >= 35:
+            pg = doc[page - 1]
+            _, clean_paras = _extract_page_elements(pg)
+            char_total = sum(len(p) for p in clean_paras)
+            if char_total >= 35 or (
+                clean_paras and not cached_page and not ch.get("needs_ocr") and not pg.get_images()
+            ):
                 return "\n\n".join(clean_paras)
             if cached_page:
                 return cached_page
@@ -1575,7 +1917,7 @@ class LibraryStore:
                 # Lazy single-page Document AI OCR if outside cached reflow
                 if ch["start_page"] <= page <= min(ch["end_page"], ch["start_page"] + 15):
                     ref = await self.get_chapter_reflow(chapter_id, sarvam=sarvam)
-                    from_ref = _extract_page_from_reflow_md(ref["markdown"], page)
+                    from_ref = _STRIP_GLYPHS_RE.sub("", _extract_page_from_reflow_md(ref["markdown"], page)).strip()
                     if from_ref:
                         return from_ref
                 out = fitz.open()
@@ -1584,7 +1926,9 @@ class LibraryStore:
                 out.close()
                 async with httpx.AsyncClient(timeout=90.0) as http:
                     parsed = await sarvam.parse_pdf_slice(http, sliced, f"page_{chapter_id}_{page}.pdf")
-                return (parsed.get("markdown") or "").strip()
+                return _STRIP_GLYPHS_RE.sub("", parsed.get("markdown") or "").strip()
+            if clean_paras:
+                return "\n\n".join(clean_paras)
 
         return cached_page or "_Scanned page — configure SARVAM_API_KEY to reflow via Document AI._"
 
@@ -1747,7 +2091,9 @@ class LibraryStore:
                 paragraph_text=para_clean,
                 preceding_text=preceding_text,
             )
-            gloss_en = unfold_res["gloss"] or para_clean
+            gloss_en = unfold_res["gloss"]
+            if len(gloss_en.strip()) < 20:
+                gloss_en = unfold_res["english_rendering"] or para_clean
             anchors = unfold_res["anchor_terms"]
             preserve = unfold_res["preserve_terms"]
             eng_render = unfold_res["english_rendering"]
@@ -1858,34 +2204,40 @@ class LibraryStore:
             "elapsed_ms": res["elapsed_ms"],
         }
 
-    async def get_previously_on(self, chapter_id: str, sarvam: sv.SarvamClient | None = None) -> dict[str, Any]:
+    async def get_previously_on(
+        self, chapter_id: str, sarvam: sv.SarvamClient | None = None, page: int | None = None
+    ) -> dict[str, Any]:
         ch = self.get_chapter(chapter_id)
         if not ch:
             raise ValueError("Chapter not found.")
+        resume = ch["start_page"] if page is None else page
+        if not ch["start_page"] <= resume <= ch["end_page"]:
+            raise ValueError("Page outside this chapter.")
         with self._conn() as con:
+            first = con.execute("SELECT MIN(start_page) FROM chapters WHERE book_id = ?", (ch["book_id"],)).fetchone()[0]
             past_notes = [
                 r["takeaway"] or r["transcript"][:160]
                 for r in con.execute(
-                    "SELECT takeaway, transcript FROM recalls WHERE book_id = ? ORDER BY id DESC LIMIT 4",
-                    (ch["book_id"],),
-                ).fetchall()
-            ]
-        # Gather brief excerpt from prior body pages + start of current chapter for key_terms vocab
-        with fitz.open(ch["book_path"]) as doc:
-            prior_end = max(1, ch["start_page"] - 1)
-            prior_start = max(3 if len(doc) >= 4 else 1, prior_end - 4)
-            prior_text = "\n".join(
-                f"[p.{p}] {' '.join(doc[p - 1].get_text('text').split())[:900]}"
-                for p in range(prior_start, prior_end + 1)
-                if p <= len(doc)
-            )
-            cur_text = " ".join(doc[ch["start_page"] - 1].get_text("text").split())[:1200]
-
-        if sarvam:
-            async with httpx.AsyncClient(timeout=45.0) as http:
-                res = await sarvam.previously_on(
-                    http, ch["book_title"], ch["title"], f"{prior_text}\n\nCURRENT OPENING:\n{cur_text}", past_notes
+                    """SELECT r.takeaway, r.transcript FROM recalls r JOIN chapters c ON c.id = r.chapter_id
+                       WHERE r.book_id = ? AND COALESCE(r.end_page, c.end_page) < ?
+                       ORDER BY r.id DESC LIMIT 4""", (ch["book_id"], resume),
                 )
+            ]
+        # The model never receives the unread page or later notes.
+        with fitz.open(ch["book_path"]) as doc:
+            prior_text = "\n".join(
+                f"[p.{p}] " + " ".join(_extract_page_elements(doc[p - 1])[1])[-1000:]
+                for p in range(max(first, resume - 4), resume)
+            )
+        if not prior_text:
+            return {"beats": [], "bullets": ["You’re at the beginning of the book."],
+                    "key_terms": [], "elapsed_ms": 0, "mode": "opening"}
+        if sarvam:
+            try:
+                async with httpx.AsyncClient(timeout=30.0) as http:
+                    res = await sarvam.previously_on(http, ch["book_title"], ch["title"], prior_text, past_notes)
+            except (httpx.HTTPError, sv.SarvamAPIError):
+                res = {}
             raw_beats = res.get("beats") or []
             beats: list[dict[str, str]] = []
             for item in raw_beats:
@@ -1914,10 +2266,10 @@ class LibraryStore:
                     "mode": "live",
                 }
         # Clean deterministic offline fallback (structured beats, strip running headers & [p.N] tags)
-        clean_src = self._clean_snippet(re.sub(r"\[p\.\d+\]\s*", "", prior_text or cur_text), ch["title"])
+        clean_src = self._clean_snippet(re.sub(r"\[p\.\d+\]\s*", "", prior_text), ch["title"])
         sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_src) if len(s.strip()) > 32 and not s.strip().isupper()]
         beats = []
-        for s in sents[:3]:
+        for s in sents[-2:]:
             words = s.split()
             lead = " ".join(words[:3]).rstrip(",;:")
             rest = " ".join(words[3:]) if len(words) > 4 else s
@@ -1928,7 +2280,7 @@ class LibraryStore:
         stop = {"CHAPTER", "SECTION", "PAGE", "PART", "FROM", "WITH", "THAT", "THIS", "THEIR"}
         terms = [
             t
-            for t in dict.fromkeys(re.findall(r"\b[A-Z]{2,6}\b|\b[A-Z][a-z]{4,}\b", cur_text))
+            for t in dict.fromkeys(re.findall(r"\b[A-Z]{2,6}\b|\b[A-Z][a-z]{4,}\b", prior_text))
             if t.upper() not in stop
         ][:8]
         return {
@@ -1966,7 +2318,7 @@ class LibraryStore:
             )
             md_path.write_text(header, encoding="utf-8")
 
-        nailed_md = "\n".join(f"- {item}" for item in nailed) or "- Core theme recalled"
+        nailed_md = "\n".join(f"- {item}" for item in nailed) or "- No specific detail verified"
         missed_md = "\n".join(f"- {m.get('point', '')} *(p. {m.get('page', ch['start_page'])})*" for m in missed) or "- None flagged"
         echo_md = ""
         if echo:
@@ -2010,10 +2362,11 @@ class LibraryStore:
                            c.snippet, b.title AS book_title, b.shelf
                     FROM chapters c
                     JOIN books b ON b.id = c.book_id
-                    WHERE b.id != ?
+                    WHERE b.active = 1 AND b.id != ?
                       AND b.duplicate_of IS NULL
                       AND ((b.user_override = 'book') OR (b.user_override IS NULL AND b.is_book = 1))
                       AND NOT (b.needs_ocr = 1 AND b.ocr_done = 0)
+                      AND (b.shelf != 'fiction_narrative' OR c.completed_at IS NOT NULL)
                     ORDER BY b.title ASC, c.idx ASC
                     """,
                     (current_book_id,),
@@ -2120,7 +2473,11 @@ class LibraryStore:
         transcript: str,
         input_mode: str = "text",
         sarvam: sv.SarvamClient | None = None,
+        start_page: int | None = None,
+        end_page: int | None = None,
     ) -> dict[str, Any]:
+        import recall_verification as rv
+
         ch = self.get_chapter(chapter_id)
         if not ch:
             raise ValueError("Chapter not found.")
@@ -2128,11 +2485,16 @@ class LibraryStore:
         if len(cleaned) < 8:
             raise ValueError("Explain the chapter in at least one sentence before grading.")
 
-        tagged = self.extract_chapter_text_tagged(ch, max_pages=10)
-        if len(tagged) < 80 and sarvam:
-            # Scanned chapter — auto-reflow via Document AI so grading stays source-grounded!
-            ref = await self.get_chapter_reflow(chapter_id, sarvam=sarvam)
-            tagged = f"[Page {ch['start_page']}]\n{ref['markdown']}"
+        first, last = rv.resolve_recall_range(ch, start_page, end_page)
+        ch["start_page"] = first
+        ch["end_page"] = last
+
+        tagged, page_texts, ocr_updates = await rv.build_recall_excerpt(ch, sarvam=sarvam, max_pages=10)
+        if ocr_updates:
+            merged_reflow = rv.merge_reflow_pages(ch.get("reflow_md") or "", ocr_updates)
+            ch["reflow_md"] = merged_reflow
+            with self._conn() as con:
+                con.execute("UPDATE chapters SET reflow_md = ? WHERE id = ?", (merged_reflow, chapter_id))
 
         other_chapters = self._get_other_book_chapters(ch["book_id"], limit=150)
         echo: dict[str, Any] | None = None
@@ -2214,10 +2576,15 @@ class LibraryStore:
             for m in raw_missed:
                 if not isinstance(m, dict):
                     continue
-                raw_pg = int(m.get("page") or ch["start_page"])
+                try:
+                    raw_pg = int(m.get("page") or ch["start_page"])
+                except (TypeError, ValueError):
+                    raw_pg = int(ch["start_page"])
                 grounded_quote, grounded_pg, rects, focus_y = self._ground_quote_and_page(
                     ch, str(m.get("quote") or ""), raw_pg
                 )
+                if not grounded_quote:
+                    continue
                 missed.append(
                     {
                         "lead": str(m.get("lead") or "").strip(),
@@ -2233,7 +2600,7 @@ class LibraryStore:
                 headline = (
                     "You held onto the chapter’s core idea."
                     if depth >= 2.2 and not miscon
-                    else "A good start — two passages worth revisiting."
+                    else "Your reading note"
                 )
             echo_prism_ms = int((sarvam.last_echo_telemetry or {}).get("elapsed_ms") or 0)
             timings = {
@@ -2244,32 +2611,14 @@ class LibraryStore:
             }
             mode = "live"
         else:
-            stop = {"that", "this", "with", "from", "have", "they", "their", "about", "what", "when", "into", "more"}
-            words = set(re.findall(r"[a-zA-Z]{4,}", cleaned.lower())) - stop
-            src_words = set(re.findall(r"[a-zA-Z]{4,}", tagged.lower())) - stop
-            overlap = len(words & src_words)
-            if overlap == 0:
-                depth = 0.25
-                miscon = True
-                headline = "That note missed this chapter’s main thread."
-                nailed = []
-            else:
-                depth = round(min(3.8, max(0.8, 1.1 + overlap * 0.24)), 2)
-                miscon = False
-                headline = "You held onto the chapter’s core idea."
-                nailed = [f"Core premise of {ch['title']}"]
+            off = rv.evaluate_recall_offline(ch, cleaned, tagged, page_texts, self._ground_quote_and_page)
+            depth = off["depth_score"]
+            miscon = off["has_misconception"]
+            headline = off["headline"]
+            nailed = off["nailed"]
+            missed = off["missed"]
+            if off["overlap"] >= 2:
                 echo = self._offline_shelf_echo(ch, cleaned, other_chapters)
-            gq, gp, grects, gfy = self._ground_quote_and_page(ch, (ch.get("snippet") or "")[:140], ch["start_page"])
-            missed = [
-                {
-                    "lead": "Opening mechanism",
-                    "point": "Revisit the concrete example and trade-off introduced on the first page.",
-                    "quote": gq,
-                    "page": gp,
-                    "rects": grects,
-                    "focus_y": gfy,
-                }
-            ]
             takeaway = cleaned[:140]
             timings = {"prism_ms": 1, "llm_ms": 1, "echo_prism_ms": 1, "echo_craft_ms": 0}
             mode = "offline"
@@ -2285,18 +2634,18 @@ class LibraryStore:
             con.execute(
                 """
                 UPDATE chapters
-                SET completed_at = ?, next_review_at = ?, review_interval_days = ?, last_recall_score = ?
+                SET next_review_at = ?, review_interval_days = ?, last_recall_score = ?
                 WHERE id = ?
                 """,
-                (now.isoformat(), next_dt.isoformat(), next_days, depth, chapter_id),
+                (next_dt.isoformat(), next_days, depth, chapter_id),
             )
             con.execute("UPDATE books SET last_opened_at = ? WHERE id = ?", (now.isoformat(), ch["book_id"]))
             con.execute(
                 """
                 INSERT INTO recalls (
                     book_id, chapter_id, created_at, transcript, input_mode,
-                    depth_score, has_misconception, nailed_json, missed_json, takeaway, next_review_at, md_path, echo_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    depth_score, has_misconception, nailed_json, missed_json, takeaway, next_review_at, md_path, echo_json, start_page, end_page
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ch["book_id"],
@@ -2312,11 +2661,15 @@ class LibraryStore:
                     next_dt.isoformat(),
                     str(md_path),
                     json.dumps(echo) if echo else "",
+                    first,
+                    last,
                 ),
             )
 
         return {
             "chapter_id": chapter_id,
+            "start_page": first,
+            "end_page": last,
             "book_id": ch["book_id"],
             "depth_score": depth,
             "has_misconception": miscon,
@@ -2333,6 +2686,8 @@ class LibraryStore:
         }
 
     def _transfer_context(self, chapter_id: str):
+        import recall_verification as rv
+
         ch = self.get_chapter(chapter_id)
         if not ch:
             raise ValueError("Chapter not found.")
@@ -2343,12 +2698,18 @@ class LibraryStore:
         missed = json.loads(rec["missed_json"]) if rec else []
         if not missed:
             return ch, rec, None, ""
+        ch = rv.scope_chapter_to_recall(ch, rec)
         item = missed[0]
-        if not item.get("rects"):
-            item["quote"] = ""
         source = self.extract_chapter_text_tagged(ch)
+        if not item.get("rects"):
+            if not (item.get("quote") and rv.quote_matches_tagged_page(source, item.get("page"), item["quote"])):
+                item["quote"] = ""
         if item.get("quote"):
-            source = f"[Page {item['page']}] {item['quote']}\n\n{source}"
+            item_page = item.get("page")
+            if isinstance(item_page, int) and ch["start_page"] <= item_page <= ch["end_page"]:
+                source = f"[Page {item_page}] {item['quote']}\n\n{source}"
+            else:
+                item["quote"] = ""
         return ch, rec, item, source
 
     async def build_transfer_challenge(self, chapter_id: str, sarvam: sv.SarvamClient | None = None) -> dict[str, Any]:

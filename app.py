@@ -14,8 +14,9 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import library as lib_mod
 import make_demo_library
@@ -35,6 +36,8 @@ class LibraryResponse(JSONResponse):
 
 
 app = FastAPI(title="Folio", version="1.1.0", default_response_class=LibraryResponse)
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 _store: lib_mod.LibraryStore | None = None
 _rate_hits: dict[str, list[float]] = defaultdict(list)
@@ -119,7 +122,8 @@ class ScanRequest(BaseModel):
 
 class RecommendRequest(BaseModel):
     intent: str
-    max_minutes: int | None = None
+    max_minutes: int | None = Field(None, ge=1, le=1440)
+    wpm: int = Field(220, ge=80, le=600)
 
 
 class OverrideRequest(BaseModel):
@@ -130,6 +134,8 @@ class RecallRequest(BaseModel):
     chapter_id: str
     transcript: str
     input_mode: str = "text"
+    start_page: int | None = None
+    end_page: int | None = None
 
 
 class VerifyRequest(RecallRequest):
@@ -138,6 +144,10 @@ class VerifyRequest(RecallRequest):
 
 class ProgressRequest(BaseModel):
     page: int
+
+
+class BookmarkRequest(ProgressRequest):
+    block_idx: int | None = None
 
 
 class TranslateRequest(BaseModel):
@@ -199,7 +209,10 @@ async def get_library() -> dict[str, Any]:
             [demo_dir], sarvam=None if _is_public_mode() else get_sarvam(),
             min_pages=4, max_files=30, clear_existing=False,
         )
-    state = store.get_library_state()
+    return _shelf_response(store.get_library_state())
+
+
+def _shelf_response(state: dict[str, Any]) -> dict[str, Any]:
     state["live_api_configured"] = bool(os.environ.get("SARVAM_API_KEY", "").strip())
     state["public_mode"] = _is_public_mode()
     state["languages"] = sv.SUPPORTED_LANGUAGES
@@ -235,26 +248,20 @@ async def scan_folders(req: ScanRequest, request: Request) -> dict[str, Any]:
     )
     state = store.get_library_state()
     state["scan_stats"] = stats
-    state["live_api_configured"] = bool(os.environ.get("SARVAM_API_KEY", "").strip())
-    state["public_mode"] = _is_public_mode()
-    state["languages"] = sv.SUPPORTED_LANGUAGES
-    return state
+    return _shelf_response(state)
 
 
 @app.post("/api/upload")
 async def upload_pdf(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
     _check_rate_limit(request)
-    raw = await file.read()
+    raw = await file.read(15 * 1024 * 1024 + 1)
     try:
         res = await get_store().ingest_uploaded_pdf(file.filename or "uploaded.pdf", raw, sarvam=get_sarvam())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except sv.SarvamAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    res["library"] = get_store().get_library_state()
-    res["library"]["live_api_configured"] = bool(os.environ.get("SARVAM_API_KEY", "").strip())
-    res["library"]["public_mode"] = _is_public_mode()
-    res["library"]["languages"] = sv.SUPPORTED_LANGUAGES
+    res["library"] = _shelf_response(get_store().get_library_state())
     return res
 
 
@@ -270,7 +277,7 @@ async def get_book(book_id: str) -> dict[str, Any]:
 async def override_book(book_id: str, req: OverrideRequest) -> dict[str, Any]:
     if req.override not in (None, "book", "hide"):
         raise HTTPException(status_code=400, detail="override must be 'book', 'hide', or null.")
-    return get_store().set_user_override(book_id, req.override)
+    return _shelf_response(get_store().set_user_override(book_id, req.override))
 
 
 @app.post("/api/books/{book_id}/rescue")
@@ -285,7 +292,7 @@ async def rescue_book(
         raise HTTPException(status_code=400, detail="Set SARVAM_API_KEY to rescue scanned PDFs via Document AI.")
     try:
         res = await get_store().rescue_scanned_book(book_id, sarvam, language=language)
-        res["library"] = get_store().get_library_state()
+        res["library"] = _shelf_response(get_store().get_library_state())
         return res
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -317,9 +324,54 @@ async def recommend(req: RecommendRequest, request: Request) -> dict[str, Any]:
     if len(intent) < 2:
         raise HTTPException(status_code=400, detail="Enter a mood, topic, or time budget.")
     try:
-        return await get_store().recommend_chapters(intent, sarvam=get_sarvam(), max_minutes=req.max_minutes)
+        return await get_store().recommend_chapters(intent, sarvam=get_sarvam(), max_minutes=req.max_minutes, wpm=req.wpm)
     except sv.SarvamAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/chapters/{chapter_id}/session")
+def plan_session(
+    chapter_id: str,
+    minutes: int = Query(10, ge=1, le=600),
+    wpm: int = Query(220, ge=80, le=500),
+) -> dict[str, Any]:
+    ch = get_store().get_chapter(chapter_id)
+    if not ch or ch["completed_at"]:
+        raise HTTPException(status_code=404, detail="Chapter unavailable or finished.")
+    from ranking import fit_sitting, plan_to_finish
+    store = get_store()
+    counts = store.page_counts(ch["book_id"])
+    fit = fit_sitting(ch, minutes, wpm, {ch["book_path"]: dict(enumerate(counts, 1))})
+    if not fit:
+        return {"pick": None, "reason": "No whole page fits. Try a longer sitting or check the PDF."}
+    fields = ("id", "book_id", "title", "start_page", "end_page", "chapter_start_page", "chapter_end_page", "est_min")
+    chapters = store.get_book(ch["book_id"])["chapters"]
+    plan = plan_to_finish(chapters, counts, minutes, wpm)
+    return {"pick": {k: fit[k] for k in fields}, "remaining": plan}
+
+
+@app.post("/api/chapters/{chapter_id}/finish")
+async def finish(chapter_id: str) -> dict[str, Any]:
+    try:
+        return _shelf_response(get_store().finish_chapter(chapter_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/chapters/{chapter_id}/reopen")
+async def reopen(chapter_id: str) -> dict[str, Any]:
+    try:
+        return _shelf_response(get_store().reopen_chapter(chapter_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/chapters/{chapter_id}/bookmark")
+async def bookmark(chapter_id: str, req: BookmarkRequest) -> dict[str, Any]:
+    try:
+        return _shelf_response(get_store().bookmark(chapter_id, req.page, req.block_idx))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/chapters/{chapter_id}/progress")
@@ -328,6 +380,18 @@ async def save_progress(chapter_id: str, req: ProgressRequest) -> dict[str, Any]
         return get_store().save_chapter_progress(chapter_id, req.page)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/chapters/{chapter_id}/text")
+async def page_text(chapter_id: str, page: int, request: Request) -> dict[str, Any]:
+    _check_rate_limit(request)
+    try:
+        text = await get_store().get_page_clean_text(chapter_id, page, sarvam=get_sarvam())
+        return {"page": page, "text": text}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (sv.SarvamAPIError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail="Could not extract this page. Try the original PDF.") from exc
 
 
 @app.post("/api/chapters/{chapter_id}/reflow")
@@ -395,10 +459,10 @@ async def chapter_translate(chapter_id: str, req: TranslateRequest, request: Req
 
 
 @app.post("/api/chapters/{chapter_id}/recap")
-async def chapter_recap(chapter_id: str, request: Request) -> dict[str, Any]:
+async def chapter_recap(chapter_id: str, request: Request, page: int | None = None) -> dict[str, Any]:
     _check_rate_limit(request)
     try:
-        return await get_store().get_previously_on(chapter_id, sarvam=get_sarvam())
+        return await get_store().get_previously_on(chapter_id, sarvam=get_sarvam(), page=page)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except sv.SarvamAPIError as exc:
@@ -446,7 +510,7 @@ async def dictate(
     sarvam = get_sarvam()
     if not sarvam:
         raise HTTPException(status_code=400, detail="Set SARVAM_API_KEY to transcribe spoken recall via Sarvam Dictate.")
-    raw = await file.read()
+    raw = await file.read(15 * 1024 * 1024 + 1)
     if len(raw) < 256:
         raise HTTPException(status_code=400, detail="Audio recording was too short.")
     try:
@@ -477,8 +541,10 @@ async def submit_recall(req: RecallRequest, request: Request) -> dict[str, Any]:
             req.transcript,
             input_mode=req.input_mode,
             sarvam=get_sarvam(),
+            start_page=req.start_page,
+            end_page=req.end_page,
         )
-        result["library"] = get_store().get_library_state()
+        result["library"] = _shelf_response(get_store().get_library_state())
         return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -505,7 +571,7 @@ async def verify(req: VerifyRequest, request: Request) -> dict[str, Any]:
         result = await store.verify_transfer_challenge(
             req.chapter_id, req.challenge, req.transcript, req.input_mode, get_sarvam()
         )
-        result["library"] = store.get_library_state()
+        result["library"] = _shelf_response(store.get_library_state())
         return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

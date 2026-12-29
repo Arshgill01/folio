@@ -26,6 +26,8 @@ image = (
         ignore=[
             ".git",
             ".pytest_cache",
+            ".ruff_cache",
+            ".env*",
             ".ui_captures",
             "__pycache__",
             "docs",
@@ -44,8 +46,9 @@ image = (
     image=image,
     secrets=[modal.Secret.from_name("sarvam-api-key")],
     memory=512,
-    max_containers=2,
-    scaledown_window=60,
+    # Uploads and SQLite sessions are container-local. Route a visit to one instance.
+    max_containers=1,
+    scaledown_window=300,
     timeout=120,
 )
 @modal.concurrent(max_inputs=20)

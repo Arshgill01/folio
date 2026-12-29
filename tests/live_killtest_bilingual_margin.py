@@ -27,7 +27,6 @@ if str(ROOT) not in sys.path:
 import app as app_mod
 import library as lib_mod
 
-DEFAULT_SECRET_FILE = Path("/Users/arshdeepsingh/.t3/userdata/secrets/files/01394b23f849061b50134c97da061e88")
 
 ONLY_MARKERS: dict[str, tuple[str, ...]] = {
     "en-IN": ("only", "exclusively", "solely", "unless"),
@@ -40,7 +39,7 @@ ONLY_MARKERS: dict[str, tuple[str, ...]] = {
 def _ensure_live_key() -> None:
     if os.environ.get("SARVAM_API_KEY", "").strip():
         return
-    secret_path = Path(os.environ.get("SARVAM_SECRET_FILE", str(DEFAULT_SECRET_FILE)))
+    secret_path = Path(os.environ.get("SARVAM_SECRET_FILE", ""))
     if not secret_path.is_file():
         raise RuntimeError("SARVAM_API_KEY is not set in environment and local secret file was not found.")
     key = secret_path.read_text(encoding="utf-8").strip()

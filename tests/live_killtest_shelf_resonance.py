@@ -23,7 +23,6 @@ import library as lib_mod
 import make_demo_library
 import sarvam as sv
 
-SECRET_KEY_PATH = Path("/Users/arshdeepsingh/.t3/userdata/secrets/files/01394b23f849061b50134c97da061e88")
 
 
 def _load_api_key() -> str:
@@ -32,7 +31,7 @@ def _load_api_key() -> str:
         return key
     if SECRET_KEY_PATH.is_file():
         return SECRET_KEY_PATH.read_text(encoding="utf-8").strip()
-    raise RuntimeError("SARVAM_API_KEY not found in environment or local secret file.")
+    raise RuntimeError("SARVAM_API_KEY not found in environment.")
 
 
 async def run_killtest() -> None:
