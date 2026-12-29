@@ -1031,11 +1031,11 @@ class SarvamClient:
         return await self.chat_json(
             http,
             (
-                "You are a discerning literary editor writing a single quiet cross-book margin note connecting a reader's recall "
+                "You write one short margin note connecting a reader's recall "
                 "from Book A to a passage in Book B. "
                 "Return strict JSON with keys: "
-                "`bridge_sentence` (ONE crisp, literary plain-English sentence, strictly 24 words or fewer, naming the concrete "
-                "structural parallel, boundary condition, or contrast grounded STRICTLY in the exact mechanism stated inside your chosen `quote` from Book B — "
+                "`bridge_sentence` (ONE plain sentence, strictly 22 words or fewer, that a friend could say aloud and be understood at once. Use everyday words. "
+                "Say the one idea the two share, or where they differ, grounded STRICTLY in the exact mechanism stated inside your chosen `quote` from Book B — "
                 "never conflate two separate sentences or attribute a cause not explicitly stated in `quote`; never start with 'Both books' or 'This connects to', no markdown, no LaTeX), "
                 "`quote` (ONE exact verbatim sentence copied word-for-word with exact punctuation from a [Page N] block in BOOK B SOURCE PAGES), "
                 "`page` (integer page number N matching that exact [Page N] block — never invent a page number)."
