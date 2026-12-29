@@ -438,18 +438,19 @@ function getHeroPick(){
   return null;
 }
 
-// Back returns to the shelf, or from Recall to the page, rather than leaving Folio.
+// Back closes a dialog, returns to the shelf, or goes from Recall to the page, rather than leaving Folio.
+const keepBack = () => history.state?.reading || history.pushState({reading: true}, '');
 const reading = () => !['shelf', 'recommend'].includes(state.view);
 addEventListener('popstate', () => {
   if(dialog.open) dialog.close();
   else if(state.view === 'reader') return goHome();
   else if(reading()) return returnToReader();
-  if(reading()) history.pushState({reading: true}, '');
+  if(reading()) keepBack();
 });
 
 function render(){
   clearInterval(state.timer);
-  if(reading() && !history.state?.reading) history.pushState({reading: true}, '');
+  if(reading()) keepBack();
   if(state.view !== 'reader') stopListening();
   if(state.view === 'reader' && state.reader){
     document.title = 'Folio · ' + cleanChapterTitle(state.reader.chapter.title);
@@ -742,6 +743,7 @@ function showDialog(title, bodyHtml){
   dialog.innerHTML = `<div class="row"><h2>${esc(title)}</h2><button type="button" class="icon" id="dlgCloseBtn" aria-label="Close">${icon('x')}</button></div>${bodyHtml}`;
   $('#dlgCloseBtn')?.addEventListener('click', () => dialog.close());
   dialog.showModal();
+  keepBack();
 }
 dialog.addEventListener('click', (e) => {
   if(e.target === dialog){
@@ -1118,6 +1120,13 @@ async function unfoldParagraph(blockIdx, paragraphText){
   }
 
   const reqId = (r.unfoldReqId = (r.unfoldReqId || 0) + 1);
+  if(r.clean && langCode !== 'en-IN' && r.book.shelf === 'fiction_narrative'){
+    r.unfolding = false;
+    r.unfolded = {gloss: ''}; // A story needs its original line, not commentary.
+    render();
+    scrollMobileUnfoldIntoView();
+    return;
+  }
   r.unfolding = true;
   r.unfolded = null;
   render();

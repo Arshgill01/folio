@@ -2851,7 +2851,9 @@ class LibraryStore:
                 translated_paragraph, final_gloss = res["translations"]
                 used_model = res["model"]
 
-        spoken_text = " ".join(part for part in (translated_paragraph, final_gloss) if part).strip()[:470]
+        # Read a story's line aloud without commentary.
+        commentary = "" if translated_paragraph and ch["shelf"] == "fiction_narrative" else final_gloss
+        spoken_text = " ".join(part for part in (translated_paragraph, commentary) if part).strip()[:470]
         return {
             "page": page,
             "block_idx": block_idx,
