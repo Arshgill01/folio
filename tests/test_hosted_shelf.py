@@ -50,3 +50,31 @@ def test_a_visitor_finds_the_same_shelf_after_the_server_restarts(tmp_path, monk
     os.utime(tmp_path / "keep" / sid / "seen", (0, 0))
     hosted_shelf.forget_old(tmp_path / "keep")
     assert not (tmp_path / "keep" / sid).exists()
+
+
+def test_only_the_bundled_story_keeps_its_spoken_clips(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app as app_mod
+
+    calls = []
+
+    class Voice:
+        async def speak_text(self, _http, text, target_language_code="en-IN"):
+            calls.append(text)
+            return {"audio_wav": b"RIFF" + text.encode(), "model": "bulbul:v3", "language_code": target_language_code}
+
+    for name in ("DATA", "MEMORY", "KEEP"):
+        monkeypatch.setenv(f"FOLIO_{name}_DIR", str(tmp_path / name))
+    monkeypatch.setenv("FOLIO_PUBLIC_MODE", "1")
+    monkeypatch.setattr(app_mod, "get_sarvam", lambda: Voice())
+    (tmp_path / "KEEP").mkdir()
+    story, private = "She put the bell in her shopping bag beside a green coconut", "My private diary, page one."
+    for _ in range(2):
+        for text in (story, private):
+            r = TestClient(app_mod.app).post("/api/speak", json={"text": text, "language_code": "en-IN"})
+            assert r.content == b"RIFF" + text.encode() and r.headers["content-type"] == "audio/wav"
+    assert calls == [story, private, private]
+    assert len(list((tmp_path / "KEEP" / "speech").iterdir())) == 1
+    hosted_shelf.forget_old(tmp_path / "KEEP")
+    assert len(list((tmp_path / "KEEP" / "speech").iterdir())) == 1

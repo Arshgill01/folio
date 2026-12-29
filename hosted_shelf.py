@@ -1,12 +1,17 @@
 """The hosted demo's shelves: samples indexed at image build time, and each visitor's shelf kept between visits."""
 import asyncio
+import hashlib
+import json
 import logging
 import os
 import shutil
 import sqlite3
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
+
+import fitz
 
 from library import LibraryStore
 from make_demo_library import ensure_demo_library
@@ -103,6 +108,23 @@ def forget_old(folder: Path) -> None:
     for seen in folder.glob("*/seen"):
         if time.time() - seen.stat().st_mtime > KEEP_DAYS * 86400:
             shutil.rmtree(seen.parent, ignore_errors=True)
+
+
+@lru_cache(maxsize=1)
+def _story() -> str:
+    with fitz.open(ensure_demo_library() / "ferry.pdf") as doc:
+        words = [page.get_text() for page in doc]
+    hindi = Path(__file__).parent / "samples" / "the_last_ferry.hi.translation.json"
+    words += [str(line) for pair in json.loads(hindi.read_text())["paragraphs"] for line in (pair["source"], pair["text"])]
+    return " ".join(" ".join(words).split())
+
+
+def speech_file(text: str, language: str) -> Path | None:
+    """Where a line of the bundled story is kept once spoken. Nothing from a visitor's own books is kept here."""
+    line = " ".join(text.split())
+    if not _keep_dir() or line not in _story():
+        return None
+    return _keep_dir() / "speech" / f"{hashlib.sha256(f'{language} {line}'.encode()).hexdigest()}.wav"
 
 
 if __name__ == "__main__":

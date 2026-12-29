@@ -511,6 +511,9 @@ async def speak_recap(req: SpeakRequest, request: Request) -> Response:
     txt = req.text.strip()
     if len(txt) < 3:
         raise HTTPException(status_code=400, detail="No recap text available to read aloud.")
+    clip = hosted_shelf.speech_file(txt, req.language_code) if _is_public_mode() else None
+    if clip and clip.is_file():
+        return Response(content=clip.read_bytes(), media_type="audio/wav", headers={"X-Sarvam-Language": req.language_code})
     try:
         async with httpx.AsyncClient(timeout=45.0) as http:
             spoken_txt = txt
@@ -523,6 +526,11 @@ async def speak_recap(req: SpeakRequest, request: Request) -> Response:
                     if tr.get("translated_text"):
                         spoken_txt = tr["translated_text"]
             res = await sarvam.speak_text(http, spoken_txt, target_language_code=req.language_code)
+        if clip:
+            clip.parent.mkdir(exist_ok=True)
+            part = clip.with_suffix(f".{secrets.token_hex(4)}")
+            part.write_bytes(res["audio_wav"])
+            part.replace(clip)
         return Response(
             content=res["audio_wav"],
             media_type="audio/wav",
